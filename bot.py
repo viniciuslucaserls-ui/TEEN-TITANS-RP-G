@@ -21,54 +21,98 @@ ALLOWED_CHANNELS = {
 }
 
 
-SYSTEM_STRUCTURE = (
-    ("📘 SISTEMA — FUNDAMENTOS", ("introdução-ao-sistema", "regras-gerais", "atributos", "perícias", "testes-e-dados")),
-    ("🧬 SISTEMA — PERSONAGENS", ("criação-de-personagem", "raças", "classes", "especializações", "origens", "superpoderes", "fraquezas")),
-    ("⚔️ SISTEMA — COMBATE", ("regras-de-combate", "ações-e-reações", "movimentação", "ataques-e-defesas", "danos-e-condições", "ferimentos-e-morte")),
-    ("⬆️ SISTEMA — EVOLUÇÃO", ("níveis-e-experiência", "talentos", "evolução-de-poderes", "treinamento", "limites-e-despertar")),
-    ("💜 SISTEMA — RELACIONAMENTOS", ("afeição", "habilidades-conjuntas", "rivalidades")),
-    ("🎒 SISTEMA — EQUIPAMENTOS", ("armas", "armaduras", "tecnologia", "itens-e-acessórios")),
-    ("📋 SISTEMA — REGISTROS", ("atualizações-do-sistema", "rolagem-de-dados")),
+SYSTEM_CATEGORY = "『 SISTEMAS 』"
+SYSTEM_CHANNELS = (
+    "combate", "classes", "atributos", "pericia", "evolução",
+    "criação-skills", "criação-itens", "criação-química", "veiculos",
+    "drogas", "defeitos", "ferimentos-condições", "fama",
 )
+LEGACY_CHANNEL_IDS = (
+    1577134725485826091, 1577134728358662254, 1577134729436729494,
+    1577134731009466488, 1577134732209164331, 1577134740237058058,
+    1577134741335974040, 1577134742036422726, 1577134742996910212,
+    1577134743986638960, 1577134744905322607, 1577134747212062872,
+    1577134759208026224, 1577134759891570759, 1577134760621248574,
+    1577134761107918933, 1577134762378657842, 1577134763452670084,
+    1577134765075734559, 1577134765776048151, 1577134766438883389,
+    1577134767223349268, 1577134777268576356, 1577134778912874569,
+    1577134779827097800, 1577134780703703100, 1577134783002189924,
+    1577134783736189160, 1577134784482775152, 1577134785233559662,
+    1577134787381039204, 1577134788295532676,
+)
+LEGACY_SUFFIXES = tuple("SISTEMA — " + name for name in (
+    "FUNDAMENTOS", "PERSONAGENS", "COMBATE", "EVOLUÇÃO",
+    "RELACIONAMENTOS", "EQUIPAMENTOS", "REGISTROS",
+))
 
 
 async def ensure_system_structure(guild):
-    """Create missing system channels without deleting, moving or editing existing channels."""
+    """One-time migration; preserve all channels with content or uncertain history."""
     if not guild.me or not guild.me.guild_permissions.manage_channels:
         log.warning("ESTRUTURA: falta a permissão Gerenciar Canais.")
         return
-    categories_created = channels_created = channels_found = failures = 0
-    for name, names in SYSTEM_STRUCTURE:
+    channels = await guild.fetch_channels()
+    existing = [c for c in channels if isinstance(c, discord.CategoryChannel)
+                and c.name == SYSTEM_CATEGORY]
+    if existing:
+        log.info("ESTRUTURA: categoria compacta já existe; nenhuma alteração automática.")
+        return
+    old_channels = [c for c in channels if isinstance(c, discord.TextChannel)
+                    and c.id in LEGACY_CHANNEL_IDS]
+    old_categories = {c.category_id for c in old_channels if c.category_id is not None}
+    reason = "Reorganização do sistema solicitada pelo mestre"
+    category = await guild.create_category(SYSTEM_CATEGORY, reason=reason)
+    created = 0
+    for name in SYSTEM_CHANNELS:
+        channel = await guild.create_text_channel("⌘┊" + name, category=category, reason=reason)
+        created += 1
+        log.info("ESTRUTURA: canal novo: %s (%s)", channel.name, channel.id)
+    # Only remove previous channels after the full replacement has been created.
+    removed = preserved = 0
+    for channel in old_channels:
         try:
-            matches = [c for c in guild.categories if c.name.casefold() == name.casefold()]
-            if len(matches) > 1:
-                log.warning("ESTRUTURA: categoria ambígua, ignorada: %s", name)
-                failures += 1
+            # The previous channel must still belong to an original system category.
+            parent = next((c for c in channels if c.id == channel.category_id), None)
+            if not parent or not any(parent.name.endswith(s) for s in LEGACY_SUFFIXES):
+                preserved += 1
                 continue
-            if matches:
-                category = matches[0]
-            else:
-                category = await guild.create_category(name, reason="Estrutura do sistema aprovada pelo mestre")
-                categories_created += 1
-                log.info("ESTRUTURA: categoria criada: %s", name)
-            for channel_name in names:
-                try:
-                    if any(c.name.casefold() == channel_name.casefold() for c in category.text_channels):
-                        channels_found += 1
-                        continue
-                    channel = await guild.create_text_channel(
-                        channel_name, category=category, reason="Estrutura do sistema aprovada pelo mestre"
-                    )
-                    channels_created += 1
-                    log.info("ESTRUTURA: canal criado: %s (%s)", channel.name, channel.id)
-                except discord.HTTPException as exc:
-                    failures += 1
-                    log.warning("ESTRUTURA: falha no canal %s: HTTP %s", channel_name, exc.status)
-        except discord.HTTPException as exc:
-            failures += 1
-            log.warning("ESTRUTURA: falha na categoria %s: HTTP %s", name, exc.status)
-    log.info("ESTRUTURA: concluída; categorias novas=%s, canais novos=%s, existentes=%s, falhas=%s",
-             categories_created, channels_created, channels_found, failures)
+            perms = channel.permissions_for(guild.me)
+            if not perms.view_channel or not perms.read_message_history or channel.threads:
+                preserved += 1
+                continue
+            if await anext(channel.history(limit=1), None) is not None:
+                preserved += 1
+                continue
+            if await anext(channel.archived_threads(limit=1), None) is not None:
+                preserved += 1
+                continue
+            # Check private archived threads where possible; if this cannot be checked,
+            # preserve the channel rather than risking content.
+            if await anext(channel.archived_threads(limit=1, private=True), None) is not None:
+                preserved += 1
+                continue
+            await channel.delete(reason=reason)
+            removed += 1
+        except (discord.HTTPException, TypeError) as exc:
+            preserved += 1
+            log.warning("ESTRUTURA: canal preservado por segurança: %s (%s)", channel.id, type(exc).__name__)
+    categories_removed = 0
+    current = await guild.fetch_channels()
+    for old in current:
+        if (isinstance(old, discord.CategoryChannel) and old.id in old_categories
+                and any(old.name.endswith(s) for s in LEGACY_SUFFIXES)):
+            try:
+                if not any(getattr(c, "category_id", None) == old.id for c in current):
+                    await old.delete(reason=reason)
+                    categories_removed += 1
+                else:
+                    # Keep any old category containing preserved channels, without emoji.
+                    plain_name = next(s for s in LEGACY_SUFFIXES if old.name.endswith(s))
+                    await old.edit(name=plain_name + " - preservado", reason=reason)
+            except discord.HTTPException:
+                log.warning("ESTRUTURA: categoria antiga preservada: %s", old.id)
+    log.info("ESTRUTURA: compactação concluída; novos=%s, antigos removidos=%s, preservados=%s, categorias antigas removidas=%s",
+             created, removed, preserved, categories_removed)
 
 
 def roll(expression):
@@ -171,7 +215,7 @@ async def rolar(interaction: discord.Interaction, dados: str):
     except ValueError as error:
         return await interaction.response.send_message(str(error), ephemeral=True)
     await interaction.response.send_message(
-        f"🎲 Dados: {', '.join(map(str, values))} | Modificador: {modifier:+d} | **Total: {total}**",
+        f"Dados: {', '.join(map(str, values))} | Modificador: {modifier:+d} | **Total: {total}**",
         allowed_mentions=MENTIONS,
     )
 
