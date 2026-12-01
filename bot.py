@@ -27,31 +27,75 @@ SYSTEM_GUILD_ID = 1576941281744130119
 SYSTEM_PUBLICATION_IDS = {1577137205086916783, 1577137205841887283,
                           1577137206533816373, 1577137207448178689}
 AFFECTION_CHANNEL = "⌘┊afeição"
+RACE_CHANNEL = "⌘┊raças"
+SHEET_CATEGORY = "『 FICHA 』"
+SHEET_CHANNELS = ("modelo", "reservar-aparencia", "enviar-ficha", "enviar-skills", "enviar-criações")
+EXISTING_APPEARANCE_ID = 1576993130907963412
 
 
 async def ensure_system_structure(guild):
-    """Add only the requested channel; never delete, rename or move other channels."""
+    """Add requested channels; preserve existing messages, roles and permissions."""
     if guild.id != SYSTEM_GUILD_ID:
-        return None
+        return {}
     channels = await guild.fetch_channels()
     categories = [c for c in channels if isinstance(c, discord.CategoryChannel)
                   and c.name == SYSTEM_CATEGORY]
     if len(categories) != 1:
         log.warning("ESTRUTURA: categoria SISTEMAS ausente ou ambígua.")
-        return None
+        return {}
     category = categories[0]
-    matches = [c for c in channels if isinstance(c, discord.TextChannel)
-               and c.category_id == category.id and c.name == AFFECTION_CHANNEL]
-    if len(matches) > 1:
-        log.warning("ESTRUTURA: canal de afeição ambíguo.")
-        return None
-    if matches:
-        channel = matches[0]
-    else:
-        channel = await guild.create_text_channel(
-            AFFECTION_CHANNEL, category=category, reason="Canal de afeição solicitado pelo mestre")
-        log.info("ESTRUTURA: canal de afeição criado (%s)", channel.id)
-    return channel
+    reason = "Organização de raças e fichas solicitada pelo mestre"
+    result = {}
+    for key, name in (("afeicao", AFFECTION_CHANNEL), ("racas", RACE_CHANNEL)):
+        matches = [c for c in channels if isinstance(c, discord.TextChannel)
+                   and c.category_id == category.id and c.name == name]
+        if len(matches) > 1:
+            log.warning("ESTRUTURA: canal ambíguo: %s", name)
+            continue
+        try:
+            channel = matches[0] if matches else await guild.create_text_channel(
+                name, category=category, reason=reason)
+            result[key] = channel
+            log.info("ESTRUTURA: canal do sistema confirmado: %s (%s)", channel.name, channel.id)
+        except discord.HTTPException as exc:
+            log.warning("ESTRUTURA: falha em %s: HTTP %s", name, exc.status)
+
+    try:
+        sheets = [c for c in channels if isinstance(c, discord.CategoryChannel)
+                  and c.name == SHEET_CATEGORY]
+        if len(sheets) > 1:
+            log.warning("ESTRUTURA: categoria FICHA ambígua.")
+            return result
+        sheet = sheets[0] if sheets else await guild.create_category(SHEET_CATEGORY, reason=reason)
+        log.info("ESTRUTURA: categoria FICHA confirmada (%s)", sheet.id)
+        for name in SHEET_CHANNELS:
+            full = "⌘┊" + name
+            matches = [c for c in channels if isinstance(c, discord.TextChannel)
+                       and c.category_id == sheet.id and c.name == full]
+            if len(matches) > 1:
+                log.warning("ESTRUTURA: canal de ficha ambíguo: %s", full)
+                continue
+            try:
+                if matches:
+                    channel = matches[0]
+                elif name == "reservar-aparencia":
+                    old = next((c for c in channels if isinstance(c, discord.TextChannel)
+                                and c.id == EXISTING_APPEARANCE_ID
+                                and c.name in ("reserva-de-aparência", "reserva-de-aparencia")), None)
+                    if old:
+                        channel = await old.edit(name=full, category=sheet,
+                                                 sync_permissions=False, reason=reason)
+                        log.info("ESTRUTURA: reserva de aparência reaproveitada (%s)", channel.id)
+                    else:
+                        channel = await guild.create_text_channel(full, category=sheet, reason=reason)
+                else:
+                    channel = await guild.create_text_channel(full, category=sheet, reason=reason)
+                log.info("ESTRUTURA: canal de ficha confirmado: %s (%s)", channel.name, channel.id)
+            except discord.HTTPException as exc:
+                log.warning("ESTRUTURA: falha em %s: HTTP %s", full, exc.status)
+    except discord.HTTPException as exc:
+        log.warning("ESTRUTURA: falha na categoria FICHA: HTTP %s", exc.status)
+    return result
 
 
 def roll(expression):
@@ -90,7 +134,7 @@ class Titans(discord.Client):
         self.tree = app_commands.CommandTree(self)
         self.target = None
         self.initialized = False
-        self.affection_channel = None
+        self.system_channels = {}
 
     async def on_ready(self):
         if self.initialized:
@@ -108,7 +152,7 @@ class Titans(discord.Client):
         try:
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
-            self.affection_channel = await ensure_system_structure(guild)
+            self.system_channels = await ensure_system_structure(guild)
             for record in load_publications():
                 try:
                     await self.publish(guild, record)
@@ -122,8 +166,8 @@ class Titans(discord.Client):
         if guild.id != SYSTEM_GUILD_ID:
             log.warning("Publicação bloqueada: servidor não autorizado.")
             return
-        if channel_id == 0 and record["id"].startswith("afeicao-"):
-            channel = self.affection_channel
+        if channel_id == 0 and record["id"].split("-", 1)[0] in ("afeicao", "racas"):
+            channel = self.system_channels.get(record["id"].split("-", 1)[0])
             allowed = channel is not None
         else:
             channel = guild.get_channel(channel_id)
