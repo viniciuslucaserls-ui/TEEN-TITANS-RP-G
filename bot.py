@@ -25,7 +25,7 @@ SYSTEM_CATEGORY = "『 SISTEMAS 』"
 # Explicitly approved publication channels, in the configured Discord server only.
 SYSTEM_GUILD_ID = 1576941281744130119
 SYSTEM_PUBLICATION_IDS = {1577137205086916783, 1577137205841887283,
-                          1577137206533816373, 1577137207448178689}
+                          1577137206533816373, 1577137207448178689, 1577140737064304784}
 AFFECTION_CHANNEL = "⌘┊afeição"
 RACE_CHANNEL = "⌘┊raças"
 SHEET_CATEGORY = "『 FICHA 』"
@@ -153,13 +153,36 @@ class Titans(discord.Client):
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
             self.system_channels = await ensure_system_structure(guild)
-            for record in load_publications():
+            records = load_publications()
+            await self.retire_races(records)
+            for record in records:
                 try:
                     await self.publish(guild, record)
                 except discord.HTTPException as exc:
                     log.warning("Publicação %s falhou: HTTP %s", record["id"], exc.status)
         except Exception:
             log.exception("Falha na inicialização ou sincronização; revise as configurações.")
+
+    async def retire_races(self, records):
+        """Remove only the two retired rule embeds previously posted by this bot."""
+        channel = self.system_channels.get("racas")
+        if channel is None or channel.id != 1577140735004909578:
+            return
+        retired = {"racas-11", "racas-12"} - {r["id"] for r in records}
+        markers = {MARKER + key for key in retired}
+        if not markers:
+            return
+        try:
+            async for message in channel.history(limit=None):
+                if (message.author.id == self.user.id and not message.content
+                        and len(message.embeds) == 1 and not message.attachments
+                        and message.embeds[0].footer.text in markers):
+                    key = message.embeds[0].footer.text
+                    await message.delete()
+                    log.info("Publicação racial removida: %s", key)
+            log.info("Retirada de raças concluída.")
+        except discord.HTTPException as exc:
+            log.warning("Retirada de raças falhou: HTTP %s", exc.status)
 
     async def publish(self, guild, record):
         channel_id = int(record["channel_id"])
