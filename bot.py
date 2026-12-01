@@ -21,6 +21,56 @@ ALLOWED_CHANNELS = {
 }
 
 
+SYSTEM_STRUCTURE = (
+    ("📘 SISTEMA — FUNDAMENTOS", ("introdução-ao-sistema", "regras-gerais", "atributos", "perícias", "testes-e-dados")),
+    ("🧬 SISTEMA — PERSONAGENS", ("criação-de-personagem", "raças", "classes", "especializações", "origens", "superpoderes", "fraquezas")),
+    ("⚔️ SISTEMA — COMBATE", ("regras-de-combate", "ações-e-reações", "movimentação", "ataques-e-defesas", "danos-e-condições", "ferimentos-e-morte")),
+    ("⬆️ SISTEMA — EVOLUÇÃO", ("níveis-e-experiência", "talentos", "evolução-de-poderes", "treinamento", "limites-e-despertar")),
+    ("💜 SISTEMA — RELACIONAMENTOS", ("afeição", "habilidades-conjuntas", "rivalidades")),
+    ("🎒 SISTEMA — EQUIPAMENTOS", ("armas", "armaduras", "tecnologia", "itens-e-acessórios")),
+    ("📋 SISTEMA — REGISTROS", ("atualizações-do-sistema", "rolagem-de-dados")),
+)
+
+
+async def ensure_system_structure(guild):
+    """Create missing system channels without deleting, moving or editing existing channels."""
+    if not guild.me or not guild.me.guild_permissions.manage_channels:
+        log.warning("ESTRUTURA: falta a permissão Gerenciar Canais.")
+        return
+    categories_created = channels_created = channels_found = failures = 0
+    for name, names in SYSTEM_STRUCTURE:
+        try:
+            matches = [c for c in guild.categories if c.name.casefold() == name.casefold()]
+            if len(matches) > 1:
+                log.warning("ESTRUTURA: categoria ambígua, ignorada: %s", name)
+                failures += 1
+                continue
+            if matches:
+                category = matches[0]
+            else:
+                category = await guild.create_category(name, reason="Estrutura do sistema aprovada pelo mestre")
+                categories_created += 1
+                log.info("ESTRUTURA: categoria criada: %s", name)
+            for channel_name in names:
+                try:
+                    if any(c.name.casefold() == channel_name.casefold() for c in category.text_channels):
+                        channels_found += 1
+                        continue
+                    channel = await guild.create_text_channel(
+                        channel_name, category=category, reason="Estrutura do sistema aprovada pelo mestre"
+                    )
+                    channels_created += 1
+                    log.info("ESTRUTURA: canal criado: %s (%s)", channel.name, channel.id)
+                except discord.HTTPException as exc:
+                    failures += 1
+                    log.warning("ESTRUTURA: falha no canal %s: HTTP %s", channel_name, exc.status)
+        except discord.HTTPException as exc:
+            failures += 1
+            log.warning("ESTRUTURA: falha na categoria %s: HTTP %s", name, exc.status)
+    log.info("ESTRUTURA: concluída; categorias novas=%s, canais novos=%s, existentes=%s, falhas=%s",
+             categories_created, channels_created, channels_found, failures)
+
+
 def roll(expression):
     match = re.fullmatch(r"(\d{0,2})d(\d{1,4})([+-]\d{1,4})?", expression.lower().replace(" ", ""))
     if not match:
@@ -74,6 +124,7 @@ class Titans(discord.Client):
         try:
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
+            await ensure_system_structure(guild)
             for record in load_publications():
                 await self.publish(guild, record)
         except Exception:
