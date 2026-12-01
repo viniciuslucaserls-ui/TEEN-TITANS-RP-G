@@ -22,97 +22,36 @@ ALLOWED_CHANNELS = {
 
 
 SYSTEM_CATEGORY = "『 SISTEMAS 』"
-SYSTEM_CHANNELS = (
-    "combate", "classes", "atributos", "pericia", "evolução",
-    "criação-skills", "criação-itens", "criação-química", "veiculos",
-    "drogas", "defeitos", "ferimentos-condições", "fama",
-)
-LEGACY_CHANNEL_IDS = (
-    1577134725485826091, 1577134728358662254, 1577134729436729494,
-    1577134731009466488, 1577134732209164331, 1577134740237058058,
-    1577134741335974040, 1577134742036422726, 1577134742996910212,
-    1577134743986638960, 1577134744905322607, 1577134747212062872,
-    1577134759208026224, 1577134759891570759, 1577134760621248574,
-    1577134761107918933, 1577134762378657842, 1577134763452670084,
-    1577134765075734559, 1577134765776048151, 1577134766438883389,
-    1577134767223349268, 1577134777268576356, 1577134778912874569,
-    1577134779827097800, 1577134780703703100, 1577134783002189924,
-    1577134783736189160, 1577134784482775152, 1577134785233559662,
-    1577134787381039204, 1577134788295532676,
-)
-LEGACY_SUFFIXES = tuple("SISTEMA — " + name for name in (
-    "FUNDAMENTOS", "PERSONAGENS", "COMBATE", "EVOLUÇÃO",
-    "RELACIONAMENTOS", "EQUIPAMENTOS", "REGISTROS",
-))
+# Explicitly approved publication channels, in the configured Discord server only.
+SYSTEM_GUILD_ID = 1576941281744130119
+SYSTEM_PUBLICATION_IDS = {1577137205086916783, 1577137205841887283,
+                          1577137206533816373, 1577137207448178689}
+AFFECTION_CHANNEL = "⌘┊afeição"
 
 
 async def ensure_system_structure(guild):
-    """One-time migration; preserve all channels with content or uncertain history."""
-    if not guild.me or not guild.me.guild_permissions.manage_channels:
-        log.warning("ESTRUTURA: falta a permissão Gerenciar Canais.")
-        return
+    """Add only the requested channel; never delete, rename or move other channels."""
+    if guild.id != SYSTEM_GUILD_ID:
+        return None
     channels = await guild.fetch_channels()
-    existing = [c for c in channels if isinstance(c, discord.CategoryChannel)
-                and c.name == SYSTEM_CATEGORY]
-    if existing:
-        log.info("ESTRUTURA: categoria compacta já existe; nenhuma alteração automática.")
-        return
-    old_channels = [c for c in channels if isinstance(c, discord.TextChannel)
-                    and c.id in LEGACY_CHANNEL_IDS]
-    old_categories = {c.category_id for c in old_channels if c.category_id is not None}
-    reason = "Reorganização do sistema solicitada pelo mestre"
-    category = await guild.create_category(SYSTEM_CATEGORY, reason=reason)
-    created = 0
-    for name in SYSTEM_CHANNELS:
-        channel = await guild.create_text_channel("⌘┊" + name, category=category, reason=reason)
-        created += 1
-        log.info("ESTRUTURA: canal novo: %s (%s)", channel.name, channel.id)
-    # Only remove previous channels after the full replacement has been created.
-    removed = preserved = 0
-    for channel in old_channels:
-        try:
-            # The previous channel must still belong to an original system category.
-            parent = next((c for c in channels if c.id == channel.category_id), None)
-            if not parent or not any(parent.name.endswith(s) for s in LEGACY_SUFFIXES):
-                preserved += 1
-                continue
-            perms = channel.permissions_for(guild.me)
-            if not perms.view_channel or not perms.read_message_history or channel.threads:
-                preserved += 1
-                continue
-            if await anext(channel.history(limit=1), None) is not None:
-                preserved += 1
-                continue
-            if await anext(channel.archived_threads(limit=1), None) is not None:
-                preserved += 1
-                continue
-            # Check private archived threads where possible; if this cannot be checked,
-            # preserve the channel rather than risking content.
-            if await anext(channel.archived_threads(limit=1, private=True), None) is not None:
-                preserved += 1
-                continue
-            await channel.delete(reason=reason)
-            removed += 1
-        except (discord.HTTPException, TypeError) as exc:
-            preserved += 1
-            log.warning("ESTRUTURA: canal preservado por segurança: %s (%s)", channel.id, type(exc).__name__)
-    categories_removed = 0
-    current = await guild.fetch_channels()
-    for old in current:
-        if (isinstance(old, discord.CategoryChannel) and old.id in old_categories
-                and any(old.name.endswith(s) for s in LEGACY_SUFFIXES)):
-            try:
-                if not any(getattr(c, "category_id", None) == old.id for c in current):
-                    await old.delete(reason=reason)
-                    categories_removed += 1
-                else:
-                    # Keep any old category containing preserved channels, without emoji.
-                    plain_name = next(s for s in LEGACY_SUFFIXES if old.name.endswith(s))
-                    await old.edit(name=plain_name + " - preservado", reason=reason)
-            except discord.HTTPException:
-                log.warning("ESTRUTURA: categoria antiga preservada: %s", old.id)
-    log.info("ESTRUTURA: compactação concluída; novos=%s, antigos removidos=%s, preservados=%s, categorias antigas removidas=%s",
-             created, removed, preserved, categories_removed)
+    categories = [c for c in channels if isinstance(c, discord.CategoryChannel)
+                  and c.name == SYSTEM_CATEGORY]
+    if len(categories) != 1:
+        log.warning("ESTRUTURA: categoria SISTEMAS ausente ou ambígua.")
+        return None
+    category = categories[0]
+    matches = [c for c in channels if isinstance(c, discord.TextChannel)
+               and c.category_id == category.id and c.name == AFFECTION_CHANNEL]
+    if len(matches) > 1:
+        log.warning("ESTRUTURA: canal de afeição ambíguo.")
+        return None
+    if matches:
+        channel = matches[0]
+    else:
+        channel = await guild.create_text_channel(
+            AFFECTION_CHANNEL, category=category, reason="Canal de afeição solicitado pelo mestre")
+        log.info("ESTRUTURA: canal de afeição criado (%s)", channel.id)
+    return channel
 
 
 def roll(expression):
@@ -151,6 +90,7 @@ class Titans(discord.Client):
         self.tree = app_commands.CommandTree(self)
         self.target = None
         self.initialized = False
+        self.affection_channel = None
 
     async def on_ready(self):
         if self.initialized:
@@ -168,16 +108,27 @@ class Titans(discord.Client):
         try:
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
-            await ensure_system_structure(guild)
+            self.affection_channel = await ensure_system_structure(guild)
             for record in load_publications():
-                await self.publish(guild, record)
+                try:
+                    await self.publish(guild, record)
+                except discord.HTTPException as exc:
+                    log.warning("Publicação %s falhou: HTTP %s", record["id"], exc.status)
         except Exception:
             log.exception("Falha na inicialização ou sincronização; revise as configurações.")
 
     async def publish(self, guild, record):
         channel_id = int(record["channel_id"])
-        channel = guild.get_channel(channel_id)
-        if channel_id not in ALLOWED_CHANNELS or not isinstance(channel, discord.TextChannel):
+        if guild.id != SYSTEM_GUILD_ID:
+            log.warning("Publicação bloqueada: servidor não autorizado.")
+            return
+        if channel_id == 0 and record["id"].startswith("afeicao-"):
+            channel = self.affection_channel
+            allowed = channel is not None
+        else:
+            channel = guild.get_channel(channel_id)
+            allowed = channel_id in (SYSTEM_PUBLICATION_IDS | ALLOWED_CHANNELS)
+        if not allowed or not isinstance(channel, discord.TextChannel):
             log.warning("Publicação %s bloqueada: canal não autorizado.", record["id"])
             return
         perms = channel.permissions_for(guild.me)
@@ -185,7 +136,10 @@ class Titans(discord.Client):
             log.warning("Publicação %s bloqueada: permissões insuficientes.", record["id"])
             return
         marker = MARKER + record["id"]
-        embed = discord.Embed(title=record["title"], description=record["body"], colour=0x00A9DB)
+        embed = discord.Embed(title=record["title"], description=record["body"], colour=record.get("color", 0x00A9DB))
+        gif_url = record.get("gif_url")
+        if gif_url and re.fullmatch(r"https://media1?\.tenor\.com/[A-Za-z0-9_./-]+\.gif", gif_url):
+            embed.set_image(url=gif_url)
         embed.set_footer(text=marker)
         existing = []
         async for message in channel.history(limit=None):
@@ -195,11 +149,13 @@ class Titans(discord.Client):
                     log.error("Publicação duplicada %s; nenhuma alteração efetuada.", record["id"])
                     return
         if existing:
-            if existing[0].embeds[0].to_dict() != embed.to_dict():
+            old = next(e for e in existing[0].embeds if e.footer.text == marker)
+            if (old.title, old.description, old.colour, old.image.url) != (
+                    embed.title, embed.description, embed.colour, embed.image.url):
                 await existing[0].edit(embed=embed, allowed_mentions=MENTIONS)
         else:
             await channel.send(embed=embed, allowed_mentions=MENTIONS)
-        log.info("Publicação sincronizada: %s", record["id"])
+        log.info("Publicação sincronizada: %s (canal %s)", record["id"], channel.id)
 
 
 bot = Titans()
