@@ -73,5 +73,96 @@
     "body": "**DESAPROVADO**\nDesvantagem em Persuasão contra o alvo. Não possui benefícios de afeição positiva com ele.\n\n**INIMIGO**\nMantém os efeitos de Desaprovado. Vantagem para identificar suas mentiras, investigar seus planos e descobrir suas fraquezas. Desvantagem em testes de cooperação com ele.\n\n**ODIADO**\nMantém os efeitos de Inimigo. Vantagem para rastreá-lo. Uma vez por combate, pode repetir um ataque malsucedido contra ele, aceitando o novo resultado. Desvantagem em autocontrole quando provocado pelo alvo.\n\n**ARQUI-INIMIGO**\nMantém os efeitos de Odiado. Desbloqueia uma skill exclusiva de rivalidade, desenvolvida para enfrentar aquele adversário. Uma vez por missão, pode superar seus limites durante um confronto com ele e recuperar Energia em quantidade definida na skill aprovada. Derrotas podem gerar consequências emocionais narrativas e, futuramente, mecânicas.\n\n━━━━━━━━━━━━━━━━━━━━\n**REGRAS DE VÍNCULO**\nA evolução depende de cenas relevantes, não de repetição mecânica. Traições, rompimentos, conflitos e reconciliações podem alterar a relação. A ajuda só se aplica quando o aliado consegue contribuir de maneira plausível. Vantagens não se acumulam. Skills conjuntas e de rivalidade precisam ser aprovadas; não são poderes ilimitados nem garantem vitória.\nExemplo: um Velocista e um Combatente podem criar Impacto Supersônico, uma técnica que combina aceleração e golpe físico. O efeito, alcance e custo serão definidos na criação da skill.",
     "color": 9013447,
     "gif_url": "https://media.tenor.com/TmtQdfoomiEAAAAM/cyborg-beast-boy.gif"
+  },
+  {
+    "id": "racas-00",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  RAÇAS — ORIGENS",
+    "body": "*Arquivo da Torre T — Registro de origens*\n━━━━━━━━━━━━━━━━━━━━\nEm Gotham, os Titãs podem vir de qualquer lugar: das ruas da cidade, de planetas distantes ou de dimensões desconhecidas. A raça representa a origem biológica ou sobrenatural do personagem.\n\n**REGRAS RACIAIS**\n- Escolha uma única raça na criação.\n- Cada raça concede +2 em um atributo e uma característica exclusiva. Os bônus raciais acumulam com os de classe.\n- A raça não determina a classe. Metahumanos e híbridos são tratados como categorias de criação neste RPG, não como espécies biológicas necessariamente distintas.\n- Poderes complexos (voo, telepatia, regeneração, visão de calor, intangibilidade e outros) precisam de skills próprias aprovadas. A origem não concede gratuitamente todas as capacidades de um personagem dos quadrinhos.\n- Os limites raciais descritos abaixo são consequências narrativas ou mecânicas apenas quando aplicáveis à cena. Nenhuma vulnerabilidade implica morte automática.\n- Nas reduções percentuais, arredonde para baixo; custo final de uma skill originalmente paga nunca fica abaixo de 1. Recursos não ultrapassam seu máximo.\n- Atributos, habilidades e limitações podem ser revisados durante o playtest.\n\n*Seu lugar de origem não determina o tipo de herói que você será.*",
+    "color": 43483
+  },
+  {
+    "id": "racas-01",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  HUMANO",
+    "body": "*Registro racial — 01*\n━━━━━━━━━━━━━━━━━━━━\nHumanos são a prova de que disciplina, criatividade e coragem podem enfrentar até os maiores poderes. Robin é um exemplo dessa origem.\n\n**Bônus racial:** +2 em um atributo à escolha.\n**Potencial Humano:** começa com uma perícia adicional no nível 1, sem necessidade de XP ou treinamento inicial. Escolha uma perícia compatível com sua história; isso não autoriza poderes inexistentes.\n**Limitação:** não possui capacidades sobrenaturais inatas. Equipamentos, treinamento e poderes adquiridos devem ter origem justificada.",
+    "color": 16758016
+  },
+  {
+    "id": "racas-02",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  META-HUMANO",
+    "body": "*Registro racial — 02*\n━━━━━━━━━━━━━━━━━━━━\nIndivíduos com capacidades extraordinárias desenvolvidas por mutação, acidentes ou despertar genético. Sua habilidade pode manifestar-se de formas muito diferentes.\n\n**Bônus racial:** +2 VIG.\n**Despertar Genético:** uma vez por combate, reduza em 25% o custo de Energia de uma skill ligada à sua mutação. Declare antes de utilizá-la.\n**Limitação:** deve possuir uma fraqueza ou condição de funcionamento compatível com a mutação, aprovada pela administração.",
+    "color": 11130411
+  },
+  {
+    "id": "racas-03",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  KRYPTONIANO",
+    "body": "*Registro racial — 03*\n━━━━━━━━━━━━━━━━━━━━\nDescendentes de Krypton, capazes de absorver e armazenar energia de uma estrela amarela. Referências: Superman e Superboy.\n\n**Bônus racial:** +2 FOR.\n**Absorção Solar:** uma vez por cena, após pelo menos um minuto de exposição suficiente à luz de um sol amarelo, recupere 10% da Energia máxima. Não pode ser acionada por uma fonte comum de luz artificial.\n**Limitação:** sob influência de kryptonita ou radiação solar vermelha, Absorção Solar não funciona. Efeitos adicionais sobre skills kryptonianas devem ser definidos nas respectivas descrições e pela administração.",
+    "color": 15539236
+  },
+  {
+    "id": "racas-04",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  TAMARANEANO",
+    "body": "*Registro racial — 04*\n━━━━━━━━━━━━━━━━━━━━\nOriginários de Tamaran, possuem afinidade natural com energia estelar e frequentemente expressam suas capacidades por meio das emoções. Referência: Estelar.\n\n**Bônus racial:** +2 CAR.\n**Energia Estelar:** uma vez por combate, receba +2 no acerto de uma skill energética. Declare antes da rolagem.\n**Limitação:** esgotamento de Energia impede o uso desta característica; suas skills continuam sujeitas a custos e restrições.",
+    "color": 16758016
+  },
+  {
+    "id": "racas-05",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  ATLANTE",
+    "body": "*Registro racial — 05*\n━━━━━━━━━━━━━━━━━━━━\nPovos adaptados às profundezas dos oceanos, com grande resistência e domínio natural do ambiente aquático. Referência: Aqualad.\n\n**Bônus racial:** +2 CON.\n**Soberania Aquática:** pode respirar debaixo d'água e possui vantagem em testes físicos de natação. Não concede controle sobre a água nem velocidade de deslocamento ilimitada.\n**Limitação:** a exposição prolongada à desidratação pode impedir o bônus de natação e impor condições físicas definidas pelo mestre.",
+    "color": 43483
+  },
+  {
+    "id": "racas-06",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  MARCIANO",
+    "body": "*Registro racial — 06*\n━━━━━━━━━━━━━━━━━━━━\nOriginários de Marte, dotados de uma estrutura corporal extremamente adaptável. Referência: Miss Marte.\n\n**Bônus racial:** +2 INT.\n**Biologia Mutável:** fora de uma ação ofensiva, pode alterar a própria aparência humanoide, mantendo a massa e o tamanho aproximados. Recebe vantagem em testes de disfarce relacionados à transformação. Não copia poderes, memórias ou equipamentos.\n**Limitação:** possui vulnerabilidade ao fogo: sob exposição direta a chamas, não consegue iniciar ou sustentar Biologia Mutável. Outros efeitos dependem das skills aprovadas.",
+    "color": 11130411
+  },
+  {
+    "id": "racas-07",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  HÍBRIDO DEMONÍACO",
+    "body": "*Registro racial — 07*\n━━━━━━━━━━━━━━━━━━━━\nSeres de ascendência infernal ou sobrenatural, divididos entre o mundo material e forças de outras dimensões. Referência: Ravena.\n\n**Bônus racial:** +2 SAB.\n**Sangue Infernal:** uma vez por cena, pode repetir um teste malsucedido de resistência a um efeito sobrenatural, aceitando obrigatoriamente o novo resultado.\n**Limitação:** selos e efeitos de supressão sobrenatural podem bloquear esta característica. A herança demoníaca não determina a moralidade do personagem.",
+    "color": 9013447
+  },
+  {
+    "id": "racas-08",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  AMAZONA",
+    "body": "*Registro racial — 08*\n━━━━━━━━━━━━━━━━━━━━\nDescendentes de uma tradição guerreira marcada por disciplina, resistência e treinamento marcial. Referências: Mulher-Maravilha e Moça-Maravilha.\n\n**Bônus racial:** +2 FOR.\n**Herança Guerreira:** uma vez por combate, recebe +2 em uma defesa física rolada. Declare antes do teste; não concede uma reação adicional.\n**Limitação:** bênçãos, artefatos e capacidades divinas adicionais não são automáticos e precisam de aprovação própria.",
+    "color": 16758016
+  },
+  {
+    "id": "racas-09",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  ANDROIDE",
+    "body": "*Registro racial — 09*\n━━━━━━━━━━━━━━━━━━━━\nSeres artificiais cuja estrutura não depende da biologia convencional. Referência: Red Tornado. Um humano com implantes não se torna necessariamente um androide.\n\n**Bônus racial:** +2 CON.\n**Organismo Artificial:** imune a doenças e venenos que afetem exclusivamente organismos biológicos. Não concede imunidade a corrosão, dano, magia ou interferência tecnológica.\n**Limitação:** tratamentos exclusivamente biológicos não recuperam seu corpo artificial; reparos adequados podem desempenhar a mesma função, segundo as regras de recuperação.",
+    "color": 43483
+  },
+  {
+    "id": "racas-10",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  HOMO MAGI",
+    "body": "*Registro racial — 10*\n━━━━━━━━━━━━━━━━━━━━\nHumanos de linhagem naturalmente ligada às artes arcanas. Referência: Zatanna.\n\n**Bônus racial:** +2 SAB.\n**Afinidade Arcana:** vantagem em testes de Ocultismo para identificar fenômenos, artefatos e efeitos mágicos. Não se aplica automaticamente a ataques, defesas ou conjuração.\n**Limitação:** efeitos de supressão mágica podem bloquear esta característica. Feitiços e rituais devem ser aprovados como skills.",
+    "color": 9013447
+  },
+  {
+    "id": "racas-11",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  ENTIDADE SOBRENATURAL",
+    "body": "*Registro racial — 11*\n━━━━━━━━━━━━━━━━━━━━\nSeres cuja existência se vincula ao plano espiritual ou a forças sobrenaturais. Referência: Deadman.\n\n**Bônus racial:** +2 CAR.\n**Presença Espiritual:** pode perceber manifestações espirituais próximas quando não estiverem protegidas por ocultação específica. Possui vantagem nos testes para detectá-las.\n**Limitação:** selamentos e barreiras espirituais podem impedir essa percepção. Não possui intangibilidade, possessão ou imunidade física gratuitas.",
+    "color": 9013447
+  },
+  {
+    "id": "racas-12",
+    "channel_id": "0",
+    "title": "TEEN TITANS  /  ALIENÍGENA",
+    "body": "*Registro racial — 12*\n━━━━━━━━━━━━━━━━━━━━\nPersonagens de espécies extraterrestres não contempladas nas demais opções, com culturas e capacidades próprias.\n\n**Bônus racial:** +2 em um atributo à escolha.\n**Herança Extraterrestre:** escolha uma característica biológica exclusiva, aprovada pela administração e equilibrada com as demais raças. Exemplo: percepção térmica limitada, com vantagem para localizar fontes de calor visíveis.\n**Limitação:** deve possuir uma condição biológica ou vulnerabilidade coerente, também aprovada. Não pode reunir múltiplas vantagens raciais numa única característica.",
+    "color": 11130411
   }
 ]
