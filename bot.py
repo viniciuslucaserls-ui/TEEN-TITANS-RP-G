@@ -34,67 +34,24 @@ EXISTING_APPEARANCE_ID = 1576993130907963412
 
 
 async def ensure_system_structure(guild):
-    """Add requested channels; preserve existing messages, roles and permissions."""
+    """Resolve approved channels individually; ignore unrelated channel types.
+    Provisioning is finished, so do not recreate deleted channels on startup.
+    """
     if guild.id != SYSTEM_GUILD_ID:
         return {}
-    channels = await guild.fetch_channels()
-    categories = [c for c in channels if isinstance(c, discord.CategoryChannel)
-                  and c.name == SYSTEM_CATEGORY]
-    if len(categories) != 1:
-        log.warning("ESTRUTURA: categoria SISTEMAS ausente ou ambígua.")
-        return {}
-    category = categories[0]
-    reason = "Organização de raças e fichas solicitada pelo mestre"
     result = {}
-    for key, name in (("afeicao", AFFECTION_CHANNEL), ("racas", RACE_CHANNEL)):
-        matches = [c for c in channels if isinstance(c, discord.TextChannel)
-                   and c.category_id == category.id and c.name == name]
-        if len(matches) > 1:
-            log.warning("ESTRUTURA: canal ambíguo: %s", name)
-            continue
+    for key, channel_id in (("afeicao", 1577139976611700736), ("racas", 1577140735004909578)):
         try:
-            channel = matches[0] if matches else await guild.create_text_channel(
-                name, category=category, reason=reason)
-            result[key] = channel
-            log.info("ESTRUTURA: canal do sistema confirmado: %s (%s)", channel.name, channel.id)
-        except discord.HTTPException as exc:
-            log.warning("ESTRUTURA: falha em %s: HTTP %s", name, exc.status)
-
-    try:
-        sheets = [c for c in channels if isinstance(c, discord.CategoryChannel)
-                  and c.name == SHEET_CATEGORY]
-        if len(sheets) > 1:
-            log.warning("ESTRUTURA: categoria FICHA ambígua.")
-            return result
-        sheet = sheets[0] if sheets else await guild.create_category(SHEET_CATEGORY, reason=reason)
-        log.info("ESTRUTURA: categoria FICHA confirmada (%s)", sheet.id)
-        for name in SHEET_CHANNELS:
-            full = "⌘┊" + name
-            matches = [c for c in channels if isinstance(c, discord.TextChannel)
-                       and c.category_id == sheet.id and c.name == full]
-            if len(matches) > 1:
-                log.warning("ESTRUTURA: canal de ficha ambíguo: %s", full)
-                continue
-            try:
-                if matches:
-                    channel = matches[0]
-                elif name == "reservar-aparencia":
-                    old = next((c for c in channels if isinstance(c, discord.TextChannel)
-                                and c.id == EXISTING_APPEARANCE_ID
-                                and c.name in ("reserva-de-aparência", "reserva-de-aparencia")), None)
-                    if old:
-                        channel = await old.edit(name=full, category=sheet,
-                                                 sync_permissions=False, reason=reason)
-                        log.info("ESTRUTURA: reserva de aparência reaproveitada (%s)", channel.id)
-                    else:
-                        channel = await guild.create_text_channel(full, category=sheet, reason=reason)
-                else:
-                    channel = await guild.create_text_channel(full, category=sheet, reason=reason)
-                log.info("ESTRUTURA: canal de ficha confirmado: %s (%s)", channel.name, channel.id)
-            except discord.HTTPException as exc:
-                log.warning("ESTRUTURA: falha em %s: HTTP %s", full, exc.status)
-    except discord.HTTPException as exc:
-        log.warning("ESTRUTURA: falha na categoria FICHA: HTTP %s", exc.status)
+            channel = guild.get_channel(channel_id)
+            if channel is None:
+                channel = await guild.fetch_channel(channel_id)
+            if isinstance(channel, discord.TextChannel) and channel.guild.id == guild.id:
+                result[key] = channel
+                log.info("ESTRUTURA: canal confirmado: %s (%s)", channel.name, channel.id)
+            else:
+                log.warning("ESTRUTURA: canal aprovado não é de texto: %s", channel_id)
+        except (discord.HTTPException, discord.InvalidData) as exc:
+            log.warning("ESTRUTURA: canal indisponível %s: %s", channel_id, type(exc).__name__)
     return result
 
 
@@ -150,16 +107,19 @@ class Titans(discord.Client):
             if guild.me and channel.permissions_for(guild.me).view_channel:
                 log.info("Canal visível: %s (%s)", channel.name, channel.id)
         try:
-            self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)
             self.system_channels = await ensure_system_structure(guild)
             records = load_publications()
-            await self.retire_races(records)
-            for record in records:
+            for record in sorted(records, key=lambda r: r["id"] != "modelo-01"):
                 try:
                     await self.publish(guild, record)
-                except discord.HTTPException as exc:
-                    log.warning("Publicação %s falhou: HTTP %s", record["id"], exc.status)
+                except Exception:
+                    log.exception("Publicação %s falhou; continuando.", record["id"])
+            await self.retire_races(records)
+            try:
+                self.tree.copy_global_to(guild=guild)
+                await self.tree.sync(guild=guild)
+            except discord.HTTPException:
+                log.exception("Sincronização dos comandos falhou; publicações preservadas.")
         except Exception:
             log.exception("Falha na inicialização ou sincronização; revise as configurações.")
 
@@ -193,8 +153,10 @@ class Titans(discord.Client):
             channel = self.system_channels.get(record["id"].split("-", 1)[0])
             allowed = channel is not None
         else:
-            channel = guild.get_channel(channel_id)
             allowed = channel_id in (SYSTEM_PUBLICATION_IDS | ALLOWED_CHANNELS)
+            channel = guild.get_channel(channel_id) if allowed else None
+            if allowed and channel is None:
+                channel = await guild.fetch_channel(channel_id)
         if not allowed or not isinstance(channel, discord.TextChannel):
             log.warning("Publicação %s bloqueada: canal não autorizado.", record["id"])
             return
@@ -219,10 +181,20 @@ class Titans(discord.Client):
             old = next(e for e in existing[0].embeds if e.footer.text == marker)
             if (old.title, old.description, old.colour, old.image.url) != (
                     embed.title, embed.description, embed.colour, embed.image.url):
-                await existing[0].edit(embed=embed, allowed_mentions=MENTIONS)
+                message = await existing[0].edit(embed=embed, allowed_mentions=MENTIONS)
+                action = "editada"
+            else:
+                message = existing[0]
+                action = "inalterada"
         else:
-            await channel.send(embed=embed, allowed_mentions=MENTIONS)
-        log.info("Publicação sincronizada: %s (canal %s)", record["id"], channel.id)
+            message = await channel.send(embed=embed, allowed_mentions=MENTIONS)
+            action = "criada"
+        confirmed = await channel.fetch_message(message.id)
+        if not any(e.footer.text == marker and e.description == record["body"] and e.title == record["title"]
+                   for e in confirmed.embeds):
+            raise RuntimeError("Conteúdo publicado não corresponde ao registro.")
+        log.info("Publicação sincronizada: %s (canal %s, mensagem %s, %s, conteúdo confirmado)",
+                 record["id"], channel.id, message.id, action)
 
 
 bot = Titans()
