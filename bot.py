@@ -54,6 +54,27 @@ async def ensure_system_structure(guild):
                 log.warning("ESTRUTURA: canal aprovado não é de texto: %s", channel_id)
         except (discord.HTTPException, discord.InvalidData) as exc:
             log.warning("ESTRUTURA: canal indisponível %s: %s", channel_id, type(exc).__name__)
+    # The master explicitly requested the skill creation channel.
+    # Resolve the current system category from the cached guild categories.
+    try:
+        categories = [c for c in guild.categories if c.name == SYSTEM_CATEGORY]
+        if len(categories) == 1:
+            category = categories[0]
+            matches = [c for c in category.text_channels if c.name == "⌘┊criação-skills"]
+            if len(matches) == 1:
+                result["skills"] = matches[0]
+            elif not matches:
+                result["skills"] = await guild.create_text_channel(
+                    "⌘┊criação-skills", category=category,
+                    reason="Canal de criação de skills solicitado pelo mestre")
+            else:
+                log.warning("ESTRUTURA: canal de skills ambíguo.")
+            if "skills" in result:
+                log.info("ESTRUTURA: canal de skills confirmado (%s)", result["skills"].id)
+        else:
+            log.warning("ESTRUTURA: categoria SISTEMAS ausente ou ambígua.")
+    except discord.HTTPException:
+        log.exception("ESTRUTURA: não foi possível configurar o canal de skills.")
     return result
 
 
@@ -151,7 +172,10 @@ class Titans(discord.Client):
         if guild.id != SYSTEM_GUILD_ID:
             log.warning("Publicação bloqueada: servidor não autorizado.")
             return
-        if channel_id == 0 and record["id"].split("-", 1)[0] in ("afeicao", "racas"):
+        if record["id"] == "skills-01" and channel_id == 1577137209172299881:
+            channel = self.system_channels.get("skills")
+            allowed = channel is not None
+        elif channel_id == 0 and record["id"].split("-", 1)[0] in ("afeicao", "racas"):
             channel = self.system_channels.get(record["id"].split("-", 1)[0])
             allowed = channel is not None
         else:
@@ -192,7 +216,7 @@ class Titans(discord.Client):
             message = await channel.send(embed=embed, allowed_mentions=MENTIONS)
             action = "criada"
         confirmed = await channel.fetch_message(message.id)
-        if not any(e.footer.text == marker and e.description == record["body"] and e.title == record["title"]
+        if not any(e.footer.text == marker and (e.description or "").strip() == record["body"].strip() and e.title == record["title"]
                    for e in confirmed.embeds):
             raise RuntimeError("Conteúdo publicado não corresponde ao registro.")
         log.info("Publicação sincronizada: %s (canal %s, mensagem %s, %s, conteúdo confirmado)",
