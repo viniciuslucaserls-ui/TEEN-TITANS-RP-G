@@ -1,9 +1,11 @@
 """TEEN TITANS RP/G: publicação de regras aprovadas e rolagens."""
+import asyncio
 import json
 import logging
 import os
 import re
 import secrets
+import time
 from pathlib import Path
 
 import discord
@@ -13,6 +15,7 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("titans")
 ROOT = Path(__file__).resolve().parent
 MENTIONS = discord.AllowedMentions.none()
+USER_MENTIONS = discord.AllowedMentions(users=True, everyone=False, roles=False)
 MARKER = "TEEN-TITANS-RPG:"
 GUILD_ID = int(os.getenv("DISCORD_GUILD_ID", "0") or "0")
 ALLOWED_CHANNELS = {
@@ -28,6 +31,24 @@ SYSTEM_PUBLICATION_IDS = {1577137205086916783, 1577137205841887283,
                           1577137206533816373, 1577137207448178689, 1577140737064304784,
                           1577137208375386213, 1577137209172299881,
                           1577137210048905276, 1577137213970579476}
+GENERAL_CHANNEL_ID = 1576941283195490346
+RACES_CHANNEL_ID = 1577140735004909578
+CLASSES_CHANNEL_ID = 1577137205841887283
+MODEL_CHANNEL_ID = 1577140737064304784
+NUDGE_TIMEOUT_SECONDS = 3 * 3600
+NUDGE_REPLY_DELAY_SECONDS = 30
+NUDGE_CHECK_INTERVAL_SECONDS = 15
+NUDGE_MESSAGES = (
+    "Ei {member}, vi aqui que você ainda não mandou sua ficha em {enviar_ficha}! "
+    "A gente quer muito que você faça seu personagem — dá uma olhada em {racas}, {classes} e {modelo} "
+    "(e cuidado pra não ficar careca antes dos 30 👀).",
+    "Alô {member}! Sua ficha ainda não apareceu lá em {enviar_ficha} 😅 "
+    "Queremos muito ver seu personagem na Torre T! Passa em {racas}, {classes}, pega o {modelo} e manda lá — "
+    "antes que a calvície dos 30 chegue primeiro!",
+    "Psiu, {member}! Ainda estamos esperando sua ficha em {enviar_ficha}! "
+    "A gente quer muito que você participe do RP. Confere {racas}, {classes} e o {modelo} pra montar seu Titã "
+    "(lembrando: quem não faz ficha fica careca antes dos 30 👀).",
+)
 AFFECTION_CHANNEL = "⌘┊afeição"
 RACE_CHANNEL = "⌘┊raças"
 SHEET_CATEGORY = "『 FICHA 』"
@@ -92,10 +113,28 @@ async def ensure_system_structure(guild):
                 log.warning("ESTRUTURA: canal de história ambíguo.")
             if "historia" in result:
                 log.info("ESTRUTURA: canal de história confirmado (%s)", result["historia"].id)
+            sheet_matches = [c for c in category.text_channels if "enviar-ficha" in c.name.lower()]
+            if len(sheet_matches) == 1:
+                result["enviar_ficha"] = sheet_matches[0]
+                log.info("ESTRUTURA: canal enviar-ficha confirmado (%s)", result["enviar_ficha"].id)
         else:
             log.warning("ESTRUTURA: categoria FICHA indisponível.")
     except (discord.HTTPException, discord.InvalidData):
         log.exception("ESTRUTURA: não foi possível configurar história.")
+    if "enviar_ficha" not in result:
+        fallback = [c for c in guild.text_channels if "enviar-ficha" in c.name.lower()]
+        if len(fallback) == 1:
+            result["enviar_ficha"] = fallback[0]
+            log.info("ESTRUTURA: canal enviar-ficha encontrado (%s)", result["enviar_ficha"].id)
+    try:
+        geral = guild.get_channel(GENERAL_CHANNEL_ID)
+        if geral is None:
+            geral = await guild.fetch_channel(GENERAL_CHANNEL_ID)
+        if isinstance(geral, discord.TextChannel) and geral.guild.id == guild.id:
+            result["geral"] = geral
+            log.info("ESTRUTURA: canal geral confirmado: %s (%s)", geral.name, geral.id)
+    except (discord.HTTPException, discord.InvalidData) as exc:
+        log.warning("ESTRUTURA: canal geral indisponível %s: %s", GENERAL_CHANNEL_ID, type(exc).__name__)
     return result
 
 
@@ -131,11 +170,20 @@ def load_publications():
 
 class Titans(discord.Client):
     def __init__(self):
-        super().__init__(intents=discord.Intents.default(), allowed_mentions=MENTIONS)
+        intents = discord.Intents.default()
+        intents.members = True
+        super().__init__(intents=intents, allowed_mentions=MENTIONS)
         self.tree = app_commands.CommandTree(self)
         self.target = None
         self.initialized = False
         self.system_channels = {}
+        self.sheet_authors = set()
+        self.current_nudge_target = None
+        self.current_nudge_at = 0.0
+        self.next_nudge_at = 0.0
+        self.nudged_in_cycle = set()
+        self.last_nudged_at = {}
+        self.nudge_task = None
 
     async def on_ready(self):
         if self.initialized:
@@ -159,6 +207,9 @@ class Titans(discord.Client):
                 except Exception:
                     log.exception("Publicação %s falhou; continuando.", record["id"])
             await self.retire_races(records)
+            await self.load_sheet_authors()
+            if self.nudge_task is None or self.nudge_task.done():
+                self.nudge_task = asyncio.create_task(self.nudge_loop(guild))
             try:
                 self.tree.copy_global_to(guild=guild)
                 await self.tree.sync(guild=guild)
@@ -166,6 +217,121 @@ class Titans(discord.Client):
                 log.exception("Sincronização dos comandos falhou; publicações preservadas.")
         except Exception:
             log.exception("Falha na inicialização ou sincronização; revise as configurações.")
+
+    async def load_sheet_authors(self):
+        channel = self.system_channels.get("enviar_ficha")
+        if channel is None:
+            log.warning("COBRANÇA: canal enviar-ficha não encontrado.")
+            return
+        try:
+            authors = set()
+            async for message in channel.history(limit=None):
+                if not message.author.bot:
+                    authors.add(message.author.id)
+            self.sheet_authors = authors
+            log.info("COBRANÇA: %s membro(s) já enviaram mensagem em enviar-ficha.", len(authors))
+        except discord.HTTPException as exc:
+            log.warning("COBRANÇA: falha ao ler histórico de enviar-ficha: HTTP %s", exc.status)
+
+    async def on_member_join(self, member):
+        if member.bot or member.guild.id != SYSTEM_GUILD_ID:
+            return
+        geral = self.system_channels.get("geral") or member.guild.get_channel(GENERAL_CHANNEL_ID)
+        if not isinstance(geral, discord.TextChannel):
+            return
+        enviar_ficha = self.system_channels.get("enviar_ficha")
+        enviar_ref = enviar_ficha.mention if enviar_ficha else "#enviar-ficha"
+        welcome = (
+            f"Bem-vindo(a) à Torre T, {member.mention}! ⚡\n\n"
+            f"**Mini tutorial para montar seu personagem:**\n"
+            f"1️⃣ Leia as raças em <#{RACES_CHANNEL_ID}>.\n"
+            f"2️⃣ Escolha sua classe em <#{CLASSES_CHANNEL_ID}>.\n"
+            f"3️⃣ Pegue o modelo de ficha em <#{MODEL_CHANNEL_ID}>.\n"
+            f"4️⃣ Preencha tudo e envie sua ficha em {enviar_ref}!\n\n"
+            f"E já fica o aviso: **se não fizer a ficha, vai ficar careca antes dos 30.** 👀"
+        )
+        try:
+            await geral.send(welcome, allowed_mentions=USER_MENTIONS)
+            self.last_nudged_at[member.id] = time.monotonic()
+            log.info("BOAS-VINDAS: tutorial enviado para %s (%s).", member.name, member.id)
+        except discord.HTTPException as exc:
+            log.warning("BOAS-VINDAS: falha ao enviar tutorial: HTTP %s", exc.status)
+
+    async def on_message(self, message):
+        if message.author.bot or message.guild is None or message.guild.id != SYSTEM_GUILD_ID:
+            return
+        enviar_ficha = self.system_channels.get("enviar_ficha")
+        if enviar_ficha is not None and message.channel.id == enviar_ficha.id:
+            self.sheet_authors.add(message.author.id)
+            if self.current_nudge_target == message.author.id:
+                self.current_nudge_target = None
+                self.next_nudge_at = time.monotonic() + NUDGE_REPLY_DELAY_SECONDS
+                log.info("COBRANÇA: %s enviou ficha; próximo aviso liberado.", message.author.id)
+            return
+        if message.channel.id == GENERAL_CHANNEL_ID and self.current_nudge_target == message.author.id:
+            self.current_nudge_target = None
+            self.next_nudge_at = time.monotonic() + NUDGE_REPLY_DELAY_SECONDS
+            log.info("COBRANÇA: %s respondeu no geral; próximo aviso liberado.", message.author.id)
+
+    async def nudge_loop(self, guild):
+        await asyncio.sleep(60)
+        while not self.is_closed():
+            try:
+                await asyncio.sleep(NUDGE_CHECK_INTERVAL_SECONDS)
+                geral = self.system_channels.get("geral") or guild.get_channel(GENERAL_CHANNEL_ID)
+                enviar_ficha = self.system_channels.get("enviar_ficha")
+                if not isinstance(geral, discord.TextChannel) or enviar_ficha is None:
+                    continue
+                perms = geral.permissions_for(guild.me) if guild.me else None
+                if not perms or not (perms.view_channel and perms.send_messages):
+                    continue
+                now = time.monotonic()
+                if self.current_nudge_target is not None:
+                    member = guild.get_member(self.current_nudge_target)
+                    if member is None or self.current_nudge_target in self.sheet_authors:
+                        self.current_nudge_target = None
+                    elif now - self.current_nudge_at >= NUDGE_TIMEOUT_SECONDS:
+                        log.info("COBRANÇA: %s ignorou por 3h; passando para outra pessoa.", self.current_nudge_target)
+                        self.current_nudge_target = None
+                    else:
+                        continue
+                if now < self.next_nudge_at:
+                    continue
+                pending = [m for m in guild.members if not m.bot and m.id not in self.sheet_authors]
+                if not pending:
+                    continue
+                candidates = [
+                    m for m in pending
+                    if m.id not in self.nudged_in_cycle
+                    and (now - self.last_nudged_at.get(m.id, -1e9)) >= NUDGE_TIMEOUT_SECONDS
+                ]
+                if not candidates:
+                    if all(m.id in self.nudged_in_cycle for m in pending):
+                        self.nudged_in_cycle.clear()
+                        candidates = [
+                            m for m in pending
+                            if (now - self.last_nudged_at.get(m.id, -1e9)) >= NUDGE_TIMEOUT_SECONDS
+                        ]
+                    if not candidates:
+                        continue
+                target = secrets.choice(candidates)
+                text = secrets.choice(NUDGE_MESSAGES).format(
+                    member=target.mention,
+                    enviar_ficha=enviar_ficha.mention,
+                    racas=f"<#{RACES_CHANNEL_ID}>",
+                    classes=f"<#{CLASSES_CHANNEL_ID}>",
+                    modelo=f"<#{MODEL_CHANNEL_ID}>",
+                )
+                await geral.send(text, allowed_mentions=USER_MENTIONS)
+                self.current_nudge_target = target.id
+                self.current_nudge_at = now
+                self.last_nudged_at[target.id] = now
+                self.nudged_in_cycle.add(target.id)
+                log.info("COBRANÇA: aviso enviado para %s (%s).", target.name, target.id)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                log.exception("COBRANÇA: erro no loop de avisos; continuando.")
 
     async def retire_races(self, records):
         """Remove only the two retired rule embeds previously posted by this bot."""
