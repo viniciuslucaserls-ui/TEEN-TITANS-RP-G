@@ -25,7 +25,9 @@ SYSTEM_CATEGORY = "『 SISTEMAS 』"
 # Explicitly approved publication channels, in the configured Discord server only.
 SYSTEM_GUILD_ID = 1576941281744130119
 SYSTEM_PUBLICATION_IDS = {1577137205086916783, 1577137205841887283,
-                          1577137206533816373, 1577137207448178689, 1577140737064304784}
+                          1577137206533816373, 1577137207448178689, 1577140737064304784,
+                          1577137208375386213, 1577137209172299881,
+                          1577137210048905276, 1577137213970579476}
 AFFECTION_CHANNEL = "⌘┊afeição"
 RACE_CHANNEL = "⌘┊raças"
 SHEET_CATEGORY = "『 FICHA 』"
@@ -109,7 +111,7 @@ class Titans(discord.Client):
         try:
             self.system_channels = await ensure_system_structure(guild)
             records = load_publications()
-            for record in sorted(records, key=lambda r: r["id"] != "modelo-01"):
+            for record in sorted(records, key=lambda r: not r["id"].startswith(("modelo-", "evolucao-", "itens-", "condicoes-", "skills-"))):
                 try:
                     await self.publish(guild, record)
                 except Exception:
