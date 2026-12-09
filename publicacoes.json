@@ -204,7 +204,7 @@
     "id": "skills-01",
     "channel_id": "1577137209172299881",
     "title": "TEEN TITANS  /  CRIAÇÃO DE SKILLS",
-    "body": "*Arquivo da Torre T — Desenvolvimento de habilidades*\n━━━━━━━━━━━━━━━━━━━━\n**Skills**\n\nVocê pode ter quantas passivas e ativas quiser. Faça sua build de acordo com seu personagem. Qualquer rework ou mudança deverá ser comunicado ao Mestre. Todas as skills serão feitas da forma mais balanceada possível, respeitando a identidade do personagem e a aprovação da administração.\n\n**MODELO**\n```\n• Nome da passiva: Descrição\n• Skill inicial 1: Descrição\n• Skill inicial 2: Descrição\n• Skill inicial 3: Descrição\n• Skill inicial 4: Descrição\n• Skill principal: Descrição\n```\nOs campos acima são exemplos, não um limite de quantidade.",
+    "body": "*Arquivo da Torre T — Desenvolvimento de habilidades*\n━━━━━━━━━━━━━━━━━━━━\n**Skills**\n\nVocê começa com **4 slots de skill** e **1 skill principal**, e todas elas podem ser tanto **ativas** quanto **passivas**. Faça sua build de acordo com seu personagem. Qualquer rework ou mudança deverá ser comunicado ao Mestre. Todas as skills serão feitas da forma mais balanceada possível, respeitando a identidade do personagem e a aprovação da administração.\n\n**MODELO**\n```\n• Skill 1 (Ativa/Passiva): Descrição\n• Skill 2 (Ativa/Passiva): Descrição\n• Skill 3 (Ativa/Passiva): Descrição\n• Skill 4 (Ativa/Passiva): Descrição\n• Skill principal (Ativa/Passiva): Descrição\n```\nVocê inicia com esses 4 slots de skill + 1 skill principal, podendo distribuí-los livremente entre habilidades ativas e passivas.",
     "color": 9013447
   },
   {
