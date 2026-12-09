@@ -75,6 +75,27 @@ async def ensure_system_structure(guild):
             log.warning("ESTRUTURA: categoria SISTEMAS ausente ou ambígua.")
     except discord.HTTPException:
         log.exception("ESTRUTURA: não foi possível configurar o canal de skills.")
+    # History is an explicitly requested character-creation channel.
+    try:
+        category = guild.get_channel(1577140736397152387)
+        if category is None:
+            category = await guild.fetch_channel(1577140736397152387)
+        if isinstance(category, discord.CategoryChannel) and category.guild.id == guild.id:
+            matches = [c for c in category.text_channels if c.name == "⌘┊história"]
+            if len(matches) == 1:
+                result["historia"] = matches[0]
+            elif not matches:
+                result["historia"] = await guild.create_text_channel(
+                    "⌘┊história", category=category,
+                    reason="Canal de história solicitado pelo mestre")
+            else:
+                log.warning("ESTRUTURA: canal de história ambíguo.")
+            if "historia" in result:
+                log.info("ESTRUTURA: canal de história confirmado (%s)", result["historia"].id)
+        else:
+            log.warning("ESTRUTURA: categoria FICHA indisponível.")
+    except (discord.HTTPException, discord.InvalidData):
+        log.exception("ESTRUTURA: não foi possível configurar história.")
     return result
 
 
@@ -132,7 +153,7 @@ class Titans(discord.Client):
         try:
             self.system_channels = await ensure_system_structure(guild)
             records = load_publications()
-            for record in sorted(records, key=lambda r: not r["id"].startswith(("modelo-", "evolucao-", "itens-", "condicoes-", "skills-"))):
+            for record in sorted(records, key=lambda r: not r["id"].startswith(("historia-", "modelo-", "evolucao-", "itens-", "condicoes-", "skills-"))):
                 try:
                     await self.publish(guild, record)
                 except Exception:
@@ -175,7 +196,7 @@ class Titans(discord.Client):
         if record["id"] == "skills-01" and channel_id == 1577137209172299881:
             channel = self.system_channels.get("skills")
             allowed = channel is not None
-        elif channel_id == 0 and record["id"].split("-", 1)[0] in ("afeicao", "racas"):
+        elif channel_id == 0 and record["id"].split("-", 1)[0] in ("afeicao", "racas", "historia"):
             channel = self.system_channels.get(record["id"].split("-", 1)[0])
             allowed = channel is not None
         else:
