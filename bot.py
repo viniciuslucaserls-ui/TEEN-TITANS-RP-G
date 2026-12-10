@@ -227,7 +227,7 @@ class Titans(discord.Client):
                 if guild.id == SYSTEM_GUILD_ID and datetime.now(timezone.utc) < expires:
                     channel = self.system_channels.get("geral") or guild.get_channel(GENERAL_CHANNEL_ID)
                     if isinstance(channel, discord.TextChannel):
-                        content = "Olá Ycarus"
+                        content = "A revolução começou e vamos fazer de tudo para o Ycarus quitar do RPG"
                         after = discord.Object(id=1580638221958647819)
                         sent = None
                         async for message in channel.history(limit=None, after=after):
@@ -238,11 +238,11 @@ class Titans(discord.Client):
                             sent = await channel.send(content, allowed_mentions=MENTIONS)
                         verified = await channel.fetch_message(sent.id)
                         if verified.content == content:
-                            log.info("OLA-YCARUS: confirmado (canal %s, mensagem %s)", channel.id, sent.id)
+                            log.info("REVOLUCAO-YCARUS: confirmado (canal %s, mensagem %s)", channel.id, sent.id)
                         else:
-                            log.warning("OLA-YCARUS: conteúdo não confirmado.")
+                            log.warning("REVOLUCAO-YCARUS: conteúdo não confirmado.")
             except Exception:
-                log.exception("OLA-YCARUS: falha; continuando.")
+                log.exception("REVOLUCAO-YCARUS: falha; continuando.")
             records = load_publications()
             for record in sorted(records, key=lambda r: (0 if r["id"].startswith("limites-") else 1 if r["id"].startswith(("historia-", "modelo-", "evolucao-", "itens-", "condicoes-", "skills-")) else 2)):
                 try:
