@@ -220,6 +220,29 @@ class Titans(discord.Client):
                 log.info("Canal visível: %s (%s)", channel.name, channel.id)
         try:
             self.system_channels = await ensure_system_structure(guild)
+            # One-off message explicitly requested by the master.
+            try:
+                from datetime import datetime, timezone
+                expires = datetime(2026, 12, 10, 19, 0, tzinfo=timezone.utc)
+                if guild.id == SYSTEM_GUILD_ID and datetime.now(timezone.utc) < expires:
+                    channel = self.system_channels.get("geral") or guild.get_channel(GENERAL_CHANNEL_ID)
+                    if isinstance(channel, discord.TextChannel):
+                        content = "Entendi Ycarus, Craude vai providenciar"
+                        after = datetime(2026, 12, 10, 17, 0, tzinfo=timezone.utc)
+                        sent = None
+                        async for message in channel.history(limit=None, after=after):
+                            if message.author.id == self.user.id and message.content == content:
+                                sent = message
+                                break
+                        if sent is None:
+                            sent = await channel.send(content, allowed_mentions=MENTIONS)
+                        verified = await channel.fetch_message(sent.id)
+                        if verified.content == content:
+                            log.info("AVISO-AVULSO-YCARUS: confirmado (canal %s, mensagem %s)", channel.id, sent.id)
+                        else:
+                            log.warning("AVISO-AVULSO-YCARUS: conteúdo não confirmado.")
+            except Exception:
+                log.exception("AVISO-AVULSO-YCARUS: falha; continuando.")
             records = load_publications()
             for record in sorted(records, key=lambda r: (0 if r["id"].startswith("limites-") else 1 if r["id"].startswith(("historia-", "modelo-", "evolucao-", "itens-", "condicoes-", "skills-")) else 2)):
                 try:
