@@ -32,6 +32,8 @@ SYSTEM_PUBLICATION_IDS = {1577137205086916783, 1577137205841887283,
                           1577137208375386213, 1577137209172299881,
                           1577137210048905276, 1577137213970579476}
 GENERAL_CHANNEL_ID = 1576941283195490346
+CONTROL_CHANNEL_NAME = "🔒┊controle-bot"
+CONTROL_PANEL_MARKER = MARKER + "painel-controle"
 RACES_CHANNEL_ID = 1577140735004909578
 CLASSES_CHANNEL_ID = 1577137205841887283
 MODEL_CHANNEL_ID = 1577140737064304784
@@ -188,6 +190,49 @@ def load_publications():
     return records
 
 
+class SendGeneralModal(discord.ui.Modal, title="Enviar mensagem no Geral"):
+    mensagem = discord.ui.TextInput(
+        label="Mensagem",
+        style=discord.TextStyle.paragraph,
+        placeholder="Digite o que o bot vai falar no geral...",
+        max_length=2000,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        client = interaction.client
+        if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+            return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+        guild = interaction.guild
+        channel = client.system_channels.get("geral") or (guild.get_channel(GENERAL_CHANNEL_ID) if guild else None)
+        if not isinstance(channel, discord.TextChannel):
+            return await interaction.response.send_message("Canal geral não encontrado.", ephemeral=True)
+        text = self.mensagem.value.strip()
+        if not text:
+            return await interaction.response.send_message("Mensagem vazia.", ephemeral=True)
+        try:
+            await channel.send(text, allowed_mentions=USER_MENTIONS)
+            await interaction.response.send_message(f"✅ Enviado em {channel.mention}!", ephemeral=True)
+        except discord.HTTPException as exc:
+            await interaction.response.send_message(f"Falha ao enviar: HTTP {exc.status}", ephemeral=True)
+
+
+class ControlPanelView(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="💬 Enviar no Geral",
+        style=discord.ButtonStyle.primary,
+        custom_id="titans:send_geral",
+    )
+    async def send_geral(self, interaction: discord.Interaction, button: discord.ui.Button):
+        client = interaction.client
+        if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+            return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+        await interaction.response.send_modal(SendGeneralModal())
+
+
 class Titans(discord.Client):
     def __init__(self, enable_members=True):
         intents = discord.Intents.default()
@@ -204,6 +249,61 @@ class Titans(discord.Client):
         self.nudged_in_cycle = set()
         self.last_nudged_at = {}
         self.nudge_task = None
+
+    async def setup_hook(self):
+        self.add_view(ControlPanelView())
+
+    async def ensure_control_panel(self, guild):
+        if guild.id != SYSTEM_GUILD_ID:
+            return
+        try:
+            matches = [c for c in guild.text_channels if c.name == CONTROL_CHANNEL_NAME]
+            if len(matches) == 1:
+                channel = matches[0]
+            elif not matches:
+                overwrites = {
+                    guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                }
+                if guild.me:
+                    overwrites[guild.me] = discord.PermissionOverwrite(
+                        view_channel=True,
+                        send_messages=True,
+                        embed_links=True,
+                        read_message_history=True,
+                    )
+                channel = await guild.create_text_channel(
+                    CONTROL_CHANNEL_NAME,
+                    overwrites=overwrites,
+                    reason="Área privada de controle em tempo real do bot",
+                )
+            else:
+                log.warning("PAINEL: canal de controle ambíguo.")
+                return
+            self.system_channels["controle"] = channel
+            embed = discord.Embed(
+                title="TEEN TITANS  /  CONTROLE DO BOT",
+                description=(
+                    "Use o botão abaixo para enviar mensagens em tempo real no canal "
+                    f"<#{GENERAL_CHANNEL_ID}>.\n\n"
+                    "Você também pode usar `/falar` em qualquer canal (só você vê a confirmação)."
+                ),
+                colour=0x00A9DB,
+            )
+            embed.set_footer(text=CONTROL_PANEL_MARKER)
+            existing = None
+            async for message in channel.history(limit=50):
+                if message.author.id == self.user.id and any(
+                        e.footer.text == CONTROL_PANEL_MARKER for e in message.embeds):
+                    existing = message
+                    break
+            if existing is None:
+                await channel.send(embed=embed, view=ControlPanelView(), allowed_mentions=MENTIONS)
+                log.info("PAINEL: painel de controle criado em %s (%s).", channel.name, channel.id)
+            else:
+                await existing.edit(embed=embed, view=ControlPanelView(), allowed_mentions=MENTIONS)
+                log.info("PAINEL: painel de controle confirmado em %s (%s).", channel.name, channel.id)
+        except discord.HTTPException as exc:
+            log.warning("PAINEL: não foi possível configurar o painel de controle: HTTP %s", exc.status)
 
     async def on_ready(self):
         if self.initialized:
@@ -250,6 +350,7 @@ class Titans(discord.Client):
                 except Exception:
                     log.exception("Publicação %s falhou; continuando.", record["id"])
             await self.retire_races(records)
+            await self.ensure_control_panel(guild)
             if self.intents.members:
                 await self.load_sheet_authors()
                 if self.nudge_task is None or self.nudge_task.done():
@@ -489,6 +590,41 @@ async def canais(interaction: discord.Interaction):
     await interaction.response.send_message(
         "Canais visíveis:", file=discord.File(io.BytesIO("\n".join(lines).encode("utf-8")), filename="canais.txt"),
         ephemeral=True, allowed_mentions=MENTIONS,
+    )
+
+
+@bot.tree.command(name="falar", description="Envia uma mensagem instantânea como o bot no geral ou em outro canal")
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(mensagem="Texto que o bot vai enviar", canal="Canal de destino (padrão: geral)")
+async def falar(interaction: discord.Interaction, mensagem: str, canal: discord.TextChannel | None = None):
+    client = interaction.client
+    if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+        return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+    target_channel = canal or client.system_channels.get("geral") or interaction.guild.get_channel(GENERAL_CHANNEL_ID)
+    if not isinstance(target_channel, discord.TextChannel):
+        return await interaction.response.send_message("Canal de destino não encontrado.", ephemeral=True)
+    text = mensagem.strip()
+    if not text:
+        return await interaction.response.send_message("Mensagem vazia.", ephemeral=True)
+    try:
+        await target_channel.send(text, allowed_mentions=USER_MENTIONS)
+        await interaction.response.send_message(f"✅ Enviado em {target_channel.mention}!", ephemeral=True)
+    except discord.HTTPException as exc:
+        await interaction.response.send_message(f"Falha ao enviar: HTTP {exc.status}", ephemeral=True)
+
+
+@bot.tree.command(name="painel", description="Abre o botão de envio em tempo real para o geral")
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+async def painel(interaction: discord.Interaction):
+    client = interaction.client
+    if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+        return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+    await interaction.response.send_message(
+        f"Clique no botão abaixo para mandar mensagem em tempo real em <#{GENERAL_CHANNEL_ID}>:",
+        view=ControlPanelView(),
+        ephemeral=True,
     )
 
 
