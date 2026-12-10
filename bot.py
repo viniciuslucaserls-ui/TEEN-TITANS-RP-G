@@ -189,9 +189,9 @@ def load_publications():
 
 
 class Titans(discord.Client):
-    def __init__(self):
+    def __init__(self, enable_members=True):
         intents = discord.Intents.default()
-        intents.members = True
+        intents.members = enable_members
         super().__init__(intents=intents, allowed_mentions=MENTIONS)
         self.tree = app_commands.CommandTree(self)
         self.target = None
@@ -227,9 +227,12 @@ class Titans(discord.Client):
                 except Exception:
                     log.exception("Publicação %s falhou; continuando.", record["id"])
             await self.retire_races(records)
-            await self.load_sheet_authors()
-            if self.nudge_task is None or self.nudge_task.done():
-                self.nudge_task = asyncio.create_task(self.nudge_loop(guild))
+            if self.intents.members:
+                await self.load_sheet_authors()
+                if self.nudge_task is None or self.nudge_task.done():
+                    self.nudge_task = asyncio.create_task(self.nudge_loop(guild))
+            else:
+                log.warning("BOAS-VINDAS/COBRANÇA: pausadas; Server Members Intent indisponível. Publicações e dados continuam ativos.")
             try:
                 self.tree.copy_global_to(guild=guild)
                 await self.tree.sync(guild=guild)
@@ -470,4 +473,12 @@ if __name__ == "__main__":
     token = os.getenv("DISCORD_TOKEN")
     if not token:
         raise SystemExit("Configure DISCORD_TOKEN como variável privada antes de iniciar.")
-    bot.run(token, log_handler=None)
+    try:
+        bot.run(token, log_handler=None)
+    except discord.PrivilegedIntentsRequired:
+        log.warning("Discord negou Server Members Intent; iniciando em modo de publicações e dados.")
+        commands = bot.tree.get_commands()
+        bot = Titans(enable_members=False)
+        for command in commands:
+            bot.tree.add_command(command)
+        bot.run(token, log_handler=None)
