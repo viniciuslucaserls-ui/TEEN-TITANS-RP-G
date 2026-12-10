@@ -227,7 +227,7 @@ class Titans(discord.Client):
                 if guild.id == SYSTEM_GUILD_ID and datetime.now(timezone.utc) < expires:
                     channel = self.system_channels.get("geral") or guild.get_channel(GENERAL_CHANNEL_ID)
                     if isinstance(channel, discord.TextChannel):
-                        content = "A revolução começou e vamos fazer de tudo para o Ycarus quitar do RPG"
+                        content = "Por que está rindo Saki?"
                         after = discord.Object(id=1580638221958647819)
                         sent = None
                         async for message in channel.history(limit=None, after=after):
