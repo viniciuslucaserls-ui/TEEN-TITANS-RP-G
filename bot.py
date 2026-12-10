@@ -96,6 +96,26 @@ async def ensure_system_structure(guild):
             log.warning("ESTRUTURA: categoria SISTEMAS ausente ou ambígua.")
     except discord.HTTPException:
         log.exception("ESTRUTURA: não foi possível configurar o canal de skills.")
+    # Exhaustion rules: only the explicitly requested channel, within SISTEMAS.
+    try:
+        categories = [c for c in guild.categories if c.name == SYSTEM_CATEGORY]
+        if len(categories) == 1:
+            category = categories[0]
+            matches = [c for c in category.text_channels if c.name == "⌘┊rompendo-limites"]
+            if len(matches) == 1:
+                result["limites"] = matches[0]
+            elif not matches:
+                result["limites"] = await guild.create_text_channel(
+                    "⌘┊rompendo-limites", category=category,
+                    reason="Canal de exaustão solicitado pelo mestre")
+            else:
+                log.warning("ESTRUTURA: canal rompendo-limites ambíguo.")
+            if "limites" in result:
+                log.info("ESTRUTURA: canal rompendo-limites confirmado (%s)", result["limites"].id)
+        else:
+            log.warning("ESTRUTURA: categoria SISTEMAS ausente ou ambígua.")
+    except discord.HTTPException:
+        log.exception("ESTRUTURA: não foi possível configurar rompendo-limites.")
     # History is an explicitly requested character-creation channel.
     try:
         category = guild.get_channel(1577140736397152387)
@@ -201,7 +221,7 @@ class Titans(discord.Client):
         try:
             self.system_channels = await ensure_system_structure(guild)
             records = load_publications()
-            for record in sorted(records, key=lambda r: not r["id"].startswith(("historia-", "modelo-", "evolucao-", "itens-", "condicoes-", "skills-"))):
+            for record in sorted(records, key=lambda r: (0 if r["id"].startswith("limites-") else 1 if r["id"].startswith(("historia-", "modelo-", "evolucao-", "itens-", "condicoes-", "skills-")) else 2)):
                 try:
                     await self.publish(guild, record)
                 except Exception:
@@ -362,7 +382,7 @@ class Titans(discord.Client):
         if record["id"] == "skills-01" and channel_id == 1577137209172299881:
             channel = self.system_channels.get("skills")
             allowed = channel is not None
-        elif channel_id == 0 and record["id"].split("-", 1)[0] in ("afeicao", "racas", "historia"):
+        elif channel_id == 0 and record["id"].split("-", 1)[0] in ("afeicao", "racas", "historia", "limites"):
             channel = self.system_channels.get(record["id"].split("-", 1)[0])
             allowed = channel is not None
         else:
