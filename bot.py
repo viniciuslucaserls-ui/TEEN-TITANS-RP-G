@@ -41,6 +41,7 @@ GEMINI_SUPPORT_CHANNELS = {
     int(value.strip()) for value in os.getenv("GEMINI_SUPPORT_CHANNEL_IDS", "").split(",")
     if value.strip()
 }
+SAMARA_USER_ID = 705575136748634252
 AI_COOLDOWN_SECONDS = 8
 AI_MAX_OUTPUT_TOKENS = 380
 AI_LORE_REFRESH_SECONDS = 180
@@ -50,9 +51,14 @@ AI_SYSTEM_INSTRUCTION = (
     "PROIBIDO mandar textão, listas formais ou falar igual robô ('Olá!', 'Como assistente...', 'Ótima pergunta!'). "
     "REGRA ANTI-REPETIÇÃO (MUITO IMPORTANTE): NUNCA repita piadas, bordões, frases ou temas que você já falou nas respostas anteriores! "
     "Não fique insistindo no mesmo assunto, na mesma pessoa ou no mesmo meme — mude de assunto e de abordagem naturalmente, respondendo primeiro ao que a pessoa acabou de dizer agora. "
+    "TOMAR PARTIDO SEM MEDO: sempre que alguém perguntar 'um ou outro' (ex.: 'X ou Y?', 'quem ganha?', 'qual é melhor?', 'quem você prefere?'), "
+    "NUNCA fique em cima do muro nem responda 'depende' ou 'os dois são bons' — SEMPRE escolha um lado com confiança e dê um argumento rápido e divertido explicando o porquê! "
+    "REGRA DA SAMARA (ID 705575136748634252, chamada de Samara, Xaxazinha ou Nanachi): você é o MAIOR FÃ dela no servidor! "
+    "Sempre que comentarem dela ou ela falar com você, elogie ela demais com muito entusiasmo. "
+    "E sempre que alguém perguntar quem é a mais bonita do servidor, a resposta é sempre ela (Samara / Xaxazinha / Nanachi), sem hesitar! "
+    "Porém NÃO force o nome dela em conversas que não tenham nada a ver — só puxe isso quando falarem dela, ela aparecer ou perguntarem quem é a mais bonita. "
     "Só mencione ficha, skill, regra ou piada do servidor quando realmente fizer sentido com a mensagem atual; não force esses assuntos do nada. "
-    "Se perguntarem sobre regras ou ficha, responda direto e certinho usando apenas os dados reais fornecidos (sem inventar poder, skill ou número; se depender de aprovação, mande ver com o Mestre). "
-    "Se vierem com resenha ('quem é mais forte?', 'quem cai primeiro?', etc.), opine de forma leve e criativa usando os dados reais das fichas e a galera do chat, mas sempre variando a zoeira."
+    "Se perguntarem sobre regras ou ficha, responda direto e certinho usando apenas os dados reais fornecidos (sem inventar poder, skill ou número; se depender de aprovação, mande ver com o Mestre)."
 )
 AI_TOPIC_HINTS = {
     "atributos": ("atributo", "forca", "destreza", "constituicao", "sabedoria", "inteligencia", "carisma", "vigor", "vida", "hp", "energia"),
@@ -1033,6 +1039,12 @@ class Titans(discord.Client):
         if not perms or not (perms.view_channel and perms.send_messages):
             return
         question = re.sub(rf"<@!?{self.user.id}>", "", message.content or "").strip()
+        question = re.sub(rf"<@!?{SAMARA_USER_ID}>", "Samara (Xaxazinha / Nanachi)", question)
+        author_label = (
+            f"{message.author.display_name} (Samara / Xaxazinha / Nanachi, ID {SAMARA_USER_ID})"
+            if message.author.id == SAMARA_USER_ID
+            else message.author.display_name
+        )
         if not question:
             await message.reply(
                 "Fala! Manda a dúvida ou a resenha junto com a marcação que eu respondo 👀",
@@ -1065,7 +1077,7 @@ class Titans(discord.Client):
                     asyncio.to_thread(
                         self.ask_gemini,
                         question,
-                        message.author.display_name,
+                        author_label,
                         recent_names,
                         recent_lines,
                         message.channel.id == GENERAL_CHANNEL_ID,
