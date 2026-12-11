@@ -871,9 +871,138 @@ class Titans(discord.Client):
             self.current_nudge_target = None
             self.next_nudge_at = time.monotonic() + NUDGE_REPLY_DELAY_SECONDS
             log.info("COBRANÇA: %s respondeu no geral; próximo aviso liberado.", message.author.id)
+        if await self.handle_prefix_command(message):
+            return
         if (self.user is not None and self.user.mentioned_in(message)
                 and not message.mention_everyone):
             await self.handle_ai_mention(message)
+
+    def _is_member_authorized(self, member):
+        perms = getattr(member, "guild_permissions", None)
+        return bool(
+            member.id in AUTHORIZED_USER_IDS
+            or (perms and (perms.administrator or perms.manage_guild))
+        )
+
+    async def handle_prefix_command(self, message):
+        raw = (message.content or "").strip()
+        if self.user is not None:
+            raw = re.sub(rf"^<@!?{self.user.id}>\s*", "", raw).strip()
+        if not raw.startswith("!"):
+            return False
+        parts = raw[1:].split(None, 1)
+        if not parts:
+            return False
+        cmd = parts[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if cmd == "rolar":
+            if not arg:
+                await message.reply("Use `!rolar 2d20+3`.", allowed_mentions=USER_MENTIONS)
+                return True
+            try:
+                values, modifier, total = roll(arg)
+            except ValueError as error:
+                await message.reply(str(error), allowed_mentions=USER_MENTIONS)
+                return True
+            await message.reply(
+                f"Dados: {', '.join(map(str, values))} | Modificador: {modifier:+d} | **Total: {total}**",
+                allowed_mentions=USER_MENTIONS,
+            )
+            return True
+        if cmd in ("party_parar", "parar"):
+            session = self.active_parties.get(message.channel.id)
+            if not session:
+                await message.reply("Não tem nenhum Party Mode rolando neste canal.", allowed_mentions=USER_MENTIONS)
+                return True
+            if message.author.id != session["starter_id"] and not self._is_member_authorized(message.author):
+                await message.reply("Apenas quem iniciou o Party Mode ou um mestre pode parar.", allowed_mentions=USER_MENTIONS)
+                return True
+            session["cancelled"] = True
+            session["accepting"] = False
+            session["event"].set()
+            await message.reply("🛑 Encerrando o Party Mode...", allowed_mentions=USER_MENTIONS)
+            return True
+        if cmd == "party":
+            tokens = arg.lower().split()
+            if tokens and tokens[0] in ("parar", "stop"):
+                session = self.active_parties.get(message.channel.id)
+                if not session:
+                    await message.reply("Não tem nenhum Party Mode rolando neste canal.", allowed_mentions=USER_MENTIONS)
+                    return True
+                if message.author.id != session["starter_id"] and not self._is_member_authorized(message.author):
+                    await message.reply("Apenas quem iniciou o Party Mode ou um mestre pode parar.", allowed_mentions=USER_MENTIONS)
+                    return True
+                session["cancelled"] = True
+                session["accepting"] = False
+                session["event"].set()
+                await message.reply("🛑 Encerrando o Party Mode...", allowed_mentions=USER_MENTIONS)
+                return True
+            if not isinstance(message.channel, discord.TextChannel):
+                return True
+            if message.channel.id in self.active_parties:
+                await message.reply("Já tem um Party Mode rolando aqui! Use `!party parar` pra encerrar.", allowed_mentions=USER_MENTIONS)
+                return True
+            rounds = 6
+            tema = "misto"
+            for tok in tokens:
+                if tok.isdigit():
+                    rounds = max(3, min(15, int(tok)))
+                elif tok in ("misto", "rpg", "dc"):
+                    tema = tok
+            asyncio.create_task(self.run_party_game(message.channel, message.author.id, rounds, tema))
+            return True
+        if cmd == "status_ia":
+            if not self._is_member_authorized(message.author):
+                await message.reply("Apenas mestres autorizados.", allowed_mentions=USER_MENTIONS)
+                return True
+            await self.load_player_lore()
+            s = self.lore_stats
+            mc = "✅ ATIVADA" if self.intents.message_content else "❌ DESATIVADA (o Discord oculta textos de fichas/skills/geral!)"
+            ia = f"✅ Ativa (`{self.last_ai_model}`)" if self.genai_client else "❌ Sem chave (use `!painel` -> Ativar IA)"
+            err_line = f"\n- **Último erro:** `{self.last_ai_error}`" if self.last_ai_error else ""
+            await message.reply(
+                f"**Status da IA da Torre T**\n"
+                f"- **Gemini:** {ia}\n"
+                f"- **Fallback:** `{', '.join(AI_MODEL_CHAIN)}`\n"
+                f"- **Message Content Intent:** {mc}\n"
+                f"- **Fichas lidas (`#enviar-ficha`):** {s['sheets']} autor(es)\n"
+                f"- **Skills lidas (`#enviar-skills`):** {s['skills']} autor(es)\n"
+                f"- **Mensagens lidas no `#geral`:** {s['geral']} mensagem(ns)\n"
+                f"- **Textos legíveis no total:** {s['readable']}{err_line}",
+                allowed_mentions=USER_MENTIONS,
+            )
+            return True
+        if cmd == "falar":
+            if not self._is_member_authorized(message.author):
+                await message.reply("Apenas mestres autorizados.", allowed_mentions=USER_MENTIONS)
+                return True
+            if not arg:
+                await message.reply("Use `!falar sua mensagem aqui`.", allowed_mentions=USER_MENTIONS)
+                return True
+            geral = self.system_channels.get("geral") or message.guild.get_channel(GENERAL_CHANNEL_ID)
+            if not isinstance(geral, discord.TextChannel):
+                await message.reply("Canal geral não encontrado.", allowed_mentions=USER_MENTIONS)
+                return True
+            try:
+                await geral.send(arg, allowed_mentions=USER_MENTIONS)
+                try:
+                    await message.delete()
+                except discord.HTTPException:
+                    await message.add_reaction("✅")
+            except discord.HTTPException as exc:
+                await message.reply(f"Falha ao enviar: HTTP {exc.status}", allowed_mentions=USER_MENTIONS)
+            return True
+        if cmd == "painel":
+            if not self._is_member_authorized(message.author):
+                await message.reply("Apenas mestres autorizados.", allowed_mentions=USER_MENTIONS)
+                return True
+            await message.channel.send(
+                f"Clique no botão abaixo para mandar mensagem em tempo real em <#{GENERAL_CHANNEL_ID}> ou ativar a IA:",
+                view=ControlPanelView(),
+                allowed_mentions=MENTIONS,
+            )
+            return True
+        return False
 
     async def load_player_lore(self):
         sections = []
