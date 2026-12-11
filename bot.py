@@ -162,7 +162,7 @@ async def ensure_system_structure(guild):
 
 
 async def ensure_roleplay_structure(guild):
-    """Create only the two requested RP categories and their text channels."""
+    """Create only the requested RP categories and their text channels."""
     if guild.id != SYSTEM_GUILD_ID:
         return
     plan = (
@@ -170,7 +170,8 @@ async def ensure_roleplay_structure(guild):
          "área-residencial", "the-narrows", "clube-iceberg", "amusement-mile",
          "esgotos-e-túneis-subterrâneos")),
         ("『 TORRE T 』", ("entrada", "corredores", "cozinha", "sala-de-descanso",
-         "sala-de-reunião", "garagem", "laboratório")),
+         "sala-de-reunião", "garagem", "laboratório", "sala-de-treinamento")),
+        ("『 DORMITÓRIOS 』", ("corredores-dos-quartos",)),
     )
     reason = "Canais de roleplay solicitados pelo mestre"
     for category_name, names in plan:
@@ -179,7 +180,13 @@ async def ensure_roleplay_structure(guild):
             if len(matches) > 1:
                 log.warning("ROLEPLAY: categoria ambígua: %s", category_name)
                 continue
-            category = matches[0] if matches else await guild.create_category(category_name, reason=reason)
+            if matches:
+                category = matches[0]
+            elif category_name == "『 DORMITÓRIOS 』":
+                bottom = max((c.position for c in guild.categories), default=-1) + 1
+                category = await guild.create_category(category_name, position=bottom, reason=reason)
+            else:
+                category = await guild.create_category(category_name, reason=reason)
             log.info("ROLEPLAY: categoria confirmada: %s (%s)", category.name, category.id)
             for name in names:
                 full_name = "⌘┊" + name
