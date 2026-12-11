@@ -76,6 +76,75 @@ def _normalize_text(text):
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
+PARTY_ROUND_SECONDS = 25
+PARTY_DC_QUESTIONS = (
+    {"category": "Jovens Titãs", "q": "Qual é o nome verdadeiro do Robin original dos Jovens Titãs?", "answers": ("dick grayson", "richard grayson", "grayson"), "display": "Dick Grayson"},
+    {"category": "Jovens Titãs", "q": "Qual é o planeta natal da Estelar (Starfire)?", "answers": ("tamaran",), "display": "Tamaran"},
+    {"category": "Jovens Titãs", "q": "Qual é o nome do pai demoníaco da Ravena?", "answers": ("trigon",), "display": "Trigon"},
+    {"category": "Jovens Titãs", "q": "Qual é o nome verdadeiro do Ciborgue?", "answers": ("victor stone", "vic stone"), "display": "Victor Stone"},
+    {"category": "Jovens Titãs", "q": "Qual é o nome verdadeiro do Mutano (Beast Boy)?", "answers": ("garfield logan", "garfield", "gar logan"), "display": "Garfield Logan"},
+    {"category": "Jovens Titãs", "q": "Qual é o nome do principal vilão mascarado e estrategista dos Jovens Titãs?", "answers": ("slade", "exterminador", "deathstroke", "slade wilson"), "display": "Slade (Exterminador / Deathstroke)"},
+    {"category": "Jovens Titãs", "q": "Qual é o famoso bordão que o Ciborgue grita em combate?", "answers": ("booyah", "buyah", "booya"), "display": "Booyah!"},
+    {"category": "Jovens Titãs", "q": "Qual é a frase mágica que a Ravena fala ao usar seus poderes?", "answers": ("azarath metrion zinthos",), "display": "Azarath Metrion Zinthos"},
+    {"category": "Jovens Titãs", "q": "Qual é o nome da irmã vilã da Estelar?", "answers": ("estrela negra", "blackfire", "komand r", "komandr"), "display": "Estrela Negra (Blackfire)"},
+    {"category": "Jovens Titãs", "q": "Qual identidade heróica Dick Grayson assume depois de deixar de ser Robin?", "answers": ("asa noturna", "nightwing"), "display": "Asa Noturna (Nightwing)"},
+    {"category": "Jovens Titãs", "q": "Qual é o nome da heroína capaz de controlar rochas e terra nos Jovens Titãs?", "answers": ("terra", "tara markov"), "display": "Terra (Tara Markov)"},
+    {"category": "Jovens Titãs", "q": "Qual é o nome da base em formato de T dos Jovens Titãs?", "answers": ("torre t", "torre dos titas", "titans tower"), "display": "Torre T"},
+    {"category": "Liga da Justiça", "q": "Qual é o nome verdadeiro do Batman?", "answers": ("bruce wayne", "bruce"), "display": "Bruce Wayne"},
+    {"category": "Liga da Justiça", "q": "Qual é o nome do mordomo fiel de Bruce Wayne?", "answers": ("alfred", "alfred pennyworth"), "display": "Alfred Pennyworth"},
+    {"category": "Liga da Justiça", "q": "Qual é o planeta natal do Superman?", "answers": ("krypton", "cripton"), "display": "Krypton"},
+    {"category": "Liga da Justiça", "q": "Qual cidade é protegida pelo Superman?", "answers": ("metropolis", "metropole"), "display": "Metrópolis"},
+    {"category": "Liga da Justiça", "q": "Qual é o nome do arqui-inimigo bilionário e careca do Superman?", "answers": ("lex luthor", "luthor"), "display": "Lex Luthor"},
+    {"category": "Liga da Justiça", "q": "Qual é o nome da ilha natal da Mulher-Maravilha?", "answers": ("themyscira", "temiscira", "ilha paraiso"), "display": "Themyscira (Ilha Paraíso)"},
+    {"category": "Liga da Justiça", "q": "Qual é o nome verdadeiro da Mulher-Maravilha?", "answers": ("diana", "diana prince", "princesa diana"), "display": "Diana Prince"},
+    {"category": "Liga da Justiça", "q": "Qual é o nome verdadeiro do Flash mais famoso da Liga da Justiça?", "answers": ("barry allen", "wally west", "barry"), "display": "Barry Allen (ou Wally West)"},
+    {"category": "Liga da Justiça", "q": "Qual é o nome do primeiro Lanterna Verde humano da Liga da Justiça?", "answers": ("hal jordan", "jordan"), "display": "Hal Jordan"},
+    {"category": "Liga da Justiça", "q": "Qual é o nome verdadeiro do Aquaman?", "answers": ("arthur curry", "arthur"), "display": "Arthur Curry"},
+    {"category": "Liga da Justiça", "q": "Qual é o reino submarino governado pelo Aquaman?", "answers": ("atlantida", "atlantis"), "display": "Atlântida"},
+    {"category": "Liga da Justiça", "q": "Qual é o tirano de Apokolips considerado um dos maiores vilões da Liga da Justiça?", "answers": ("darkseid",), "display": "Darkseid"},
+    {"category": "DC", "q": "Qual é o nome da feiticeira da DC que conjura magias falando de trás pra frente?", "answers": ("zatanna", "zatanna zatara"), "display": "Zatanna"},
+    {"category": "DC", "q": "Qual é o nome do vilão palhaço que é o maior arqui-inimigo do Batman?", "answers": ("coringa", "joker"), "display": "Coringa (Joker)"},
+)
+PARTY_RPG_QUESTIONS = (
+    {"category": "Regras do RPG", "q": "No nosso RPG, qual é o dado base de dano de nível de um Titã no Nível 1?", "answers": ("1d6", "d6"), "display": "1d6"},
+    {"category": "Regras do RPG", "q": "Na criação de personagem, qual classe possui a habilidade bônus 'Golpe Treinado'?", "answers": ("combatente",), "display": "Combatente"},
+    {"category": "Regras do RPG", "q": "Qual classe do RPG possui a habilidade bônus 'Reflexo Instantâneo'?", "answers": ("velocista",), "display": "Velocista"},
+    {"category": "Regras do RPG", "q": "Qual classe do RPG possui a habilidade bônus 'Inabalável'?", "answers": ("protetor",), "display": "Protetor"},
+    {"category": "Regras do RPG", "q": "Qual classe do RPG possui a habilidade bônus 'Ação Absoluta'?", "answers": ("vigilante",), "display": "Vigilante"},
+    {"category": "Regras do RPG", "q": "Qual classe do RPG possui a habilidade bônus 'Foco Arcano'?", "answers": ("ocultista",), "display": "Ocultista"},
+    {"category": "Regras do RPG", "q": "Qual classe do RPG possui a habilidade bônus 'Adaptação Natural'?", "answers": ("transmorfo",), "display": "Transmorfo"},
+    {"category": "Regras do RPG", "q": "Qual classe do RPG possui a habilidade bônus 'Mente Inventiva'?", "answers": ("tecnologo",), "display": "Tecnólogo"},
+    {"category": "Regras do RPG", "q": "Qual raça do RPG recebe +2 em TODOS os sete atributos?", "answers": ("kryptoniano", "kryptonianos"), "display": "Kryptoniano"},
+    {"category": "Regras do RPG", "q": "Qual raça do RPG reduz passivamente em 50% o custo de Energia das skills ligadas à sua mutação?", "answers": ("meta humano", "metahumano", "meta-humano"), "display": "Meta-Humano"},
+    {"category": "Regras do RPG", "q": "Qual raça do RPG começa com um 'Item de Origem' ligado à sua lore?", "answers": ("humano", "humanos"), "display": "Humano"},
+    {"category": "Regras do RPG", "q": "Qual raça do RPG possui a habilidade 'Soberania Aquática'?", "answers": ("atlante", "atlantes"), "display": "Atlante"},
+    {"category": "Regras do RPG", "q": "No sistema de combate, qual atributo é somado ao 1d20 na Iniciativa?", "answers": ("destreza", "des"), "display": "Destreza (DES)"},
+    {"category": "Regras do RPG", "q": "Qual condição do RPG faz o alvo perder o turno de ataque e falhar automaticamente em defesas físicas?", "answers": ("atordoado",), "display": "Atordoado"},
+    {"category": "Regras do RPG", "q": "Qual reação do RPG concede um turno extra ao usuário quando bem-sucedida?", "answers": ("parry",), "display": "Parry"},
+    {"category": "Regras do RPG", "q": "No nosso RPG, quantos slots de skill + skill principal o personagem tem ao começar?", "answers": ("4 e 1", "4 slots e 1", "5", "4 + 1", "4 slots de skill e 1 skill principal"), "display": "4 slots de skill + 1 skill principal (5 no total)"},
+)
+
+
+def _clean_match_text(text):
+    norm = _normalize_text(text)
+    norm = re.sub(r"[^a-z0-9]+", " ", norm)
+    return re.sub(r"\s+", " ", norm).strip()
+
+
+def match_party_answer(user_text, accepted_answers):
+    cleaned = _clean_match_text(user_text)
+    if not cleaned:
+        return False
+    padded = f" {cleaned} "
+    for ans in accepted_answers:
+        target = _clean_match_text(ans)
+        if not target:
+            continue
+        if cleaned == target or f" {target} " in padded:
+            return True
+    return False
+
+
 def select_rule_context(question, records, max_sections=4, max_chars=5500):
     norm_q = _normalize_text(question)
     words = {w for w in re.findall(r"[a-z0-9]{3,}", norm_q)}
@@ -606,6 +675,7 @@ class Titans(discord.Client):
         self.last_ai_model = GEMINI_MODEL
         self.last_ai_error = ""
         self.recent_bot_replies = []
+        self.active_parties = {}
         self.genai_client = genai.Client(api_key=GEMINI_API_KEY) if (genai and GEMINI_API_KEY) else None
 
     async def setup_hook(self):
@@ -773,6 +843,8 @@ class Titans(discord.Client):
 
     async def on_message(self, message):
         if message.author.bot or message.guild is None or message.guild.id != SYSTEM_GUILD_ID:
+            return
+        if self.check_party_answer(message):
             return
         enviar_ficha = self.system_channels.get("enviar_ficha")
         if enviar_ficha is not None and message.channel.id == enviar_ficha.id:
@@ -1023,6 +1095,190 @@ class Titans(discord.Client):
                     allowed_mentions=USER_MENTIONS,
                 )
 
+    def check_party_answer(self, message):
+        session = self.active_parties.get(message.channel.id)
+        if not session or not session.get("accepting"):
+            return False
+        raw = message.content or ""
+        if self.user is not None:
+            raw = re.sub(rf"<@!?{self.user.id}>", "", raw).strip()
+        if not raw:
+            return False
+        current = session.get("current_question")
+        if not current:
+            return False
+        if match_party_answer(raw, current["answers"]):
+            session["accepting"] = False
+            session["winner"] = message.author
+            session["event"].set()
+            return True
+        return False
+
+    def generate_sheet_party_questions(self, count):
+        if self.genai_client is None or not self.player_lore_summary or not self.intents.message_content:
+            return []
+        prompt = (
+            f"Com base APENAS nas fichas e skills reais abaixo do nosso RPG, crie {count} perguntas curtas e divertidas de quiz "
+            "(sobre raça, classe, nome do personagem, poder ou skill de algum jogador específico).\n"
+            "Responda APENAS com um JSON válido no formato de lista:\n"
+            '[{"q": "Pergunta aqui?", "answers": ["resposta curta 1", "variacao 2"], "display": "Resposta Bonita", "category": "Fichas & Skills"}]\n'
+            "Regras: respostas curtas (1 a 3 palavras) fáceis de digitar no chat, sem inventar nada fora do texto abaixo.\n\n"
+            f"{self.player_lore_summary[:6000]}"
+        )
+        for model_name in AI_MODEL_CHAIN:
+            try:
+                interaction = self.genai_client.interactions.create(
+                    model=model_name,
+                    input=prompt,
+                    generation_config={"max_output_tokens": 700},
+                    store=False,
+                )
+                raw = (interaction.output_text or "").strip()
+                raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.S).strip()
+                start = raw.find("[")
+                end = raw.rfind("]")
+                if start != -1 and end != -1:
+                    raw = raw[start:end + 1]
+                items = json.loads(raw)
+                parsed = []
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    q = str(item.get("q", "")).strip()
+                    display = str(item.get("display", "")).strip()
+                    answers = [str(a).strip() for a in item.get("answers", []) if str(a).strip()]
+                    if q and display and answers:
+                        parsed.append({
+                            "category": str(item.get("category", "Fichas & Skills")).strip() or "Fichas & Skills",
+                            "q": q,
+                            "answers": tuple(answers),
+                            "display": display,
+                        })
+                if parsed:
+                    return parsed[:count]
+            except Exception as exc:
+                log.warning("PARTY: falha ao gerar perguntas das fichas com %s: %s", model_name, exc)
+        return []
+
+    async def run_party_game(self, channel, starter_id, rounds, tema):
+        session = {
+            "starter_id": starter_id,
+            "cancelled": False,
+            "accepting": False,
+            "current_question": None,
+            "winner": None,
+            "event": asyncio.Event(),
+            "scores": {},
+            "names": {},
+        }
+        self.active_parties[channel.id] = session
+        try:
+            if tema in ("misto", "rpg"):
+                if (time.monotonic() - self.player_lore_updated_at) >= AI_LORE_REFRESH_SECONDS or not self.player_lore_summary:
+                    await self.load_player_lore()
+            pool = []
+            sheet_target = max(2, rounds // 2) if tema == "rpg" else (max(2, rounds // 3) if tema == "misto" else 0)
+            if sheet_target > 0:
+                ai_qs = await asyncio.to_thread(self.generate_sheet_party_questions, sheet_target)
+                pool.extend(ai_qs)
+            rpg_list = list(PARTY_RPG_QUESTIONS)
+            dc_list = list(PARTY_DC_QUESTIONS)
+            secrets.SystemRandom().shuffle(rpg_list)
+            secrets.SystemRandom().shuffle(dc_list)
+            if tema == "dc":
+                pool.extend(dc_list)
+            elif tema == "rpg":
+                pool.extend(rpg_list)
+            else:
+                interleaved = []
+                for i in range(max(len(rpg_list), len(dc_list))):
+                    if i < len(dc_list):
+                        interleaved.append(dc_list[i])
+                    if i < len(rpg_list):
+                        interleaved.append(rpg_list[i])
+                pool.extend(interleaved)
+            questions = pool[:rounds]
+            secrets.SystemRandom().shuffle(questions)
+            if not questions:
+                await channel.send("Não consegui montar perguntas pro Party Mode agora 😅", allowed_mentions=MENTIONS)
+                return
+
+            intent_note = (
+                ""
+                if self.intents.message_content
+                else f"\n⚠️ *Aviso: como o Message Content Intent está desligado, marque {self.user.mention} junto com sua resposta!*"
+            )
+            intro = discord.Embed(
+                title="🎉 PARTY MODE — QUIZ DA TORRE T",
+                description=(
+                    f"Serão **{len(questions)} rodadas** ({PARTY_ROUND_SECONDS}s por pergunta)!\n"
+                    "Mandem a resposta direto no chat — quem acertar primeiro leva o ponto! ⚡\n"
+                    f"*(Use `/party_parar` se quiser encerrar antes.)*{intent_note}"
+                ),
+                colour=0xFFB800,
+            )
+            await channel.send(embed=intro, allowed_mentions=MENTIONS)
+            await asyncio.sleep(3)
+
+            for idx, q in enumerate(questions, start=1):
+                if session["cancelled"] or self.is_closed():
+                    break
+                session["current_question"] = q
+                session["winner"] = None
+                session["event"] = asyncio.Event()
+                embed = discord.Embed(
+                    title=f"❓ Rodada {idx}/{len(questions)} — {q['category']}",
+                    description=f"**{q['q']}**\n\n⏳ *{PARTY_ROUND_SECONDS} segundos para responder no chat!*",
+                    colour=0x00A9DB,
+                )
+                await channel.send(embed=embed, allowed_mentions=MENTIONS)
+                session["accepting"] = True
+                try:
+                    await asyncio.wait_for(session["event"].wait(), timeout=PARTY_ROUND_SECONDS)
+                except asyncio.TimeoutError:
+                    pass
+                session["accepting"] = False
+                if session["cancelled"]:
+                    break
+                winner = session["winner"]
+                if winner is not None:
+                    session["scores"][winner.id] = session["scores"].get(winner.id, 0) + 1
+                    session["names"][winner.id] = winner.display_name
+                    pts = session["scores"][winner.id]
+                    await channel.send(
+                        f"🎯 **{winner.mention} acertou!** Resposta: **{q['display']}** — agora com **{pts} ponto(s)**!",
+                        allowed_mentions=USER_MENTIONS,
+                    )
+                else:
+                    await channel.send(
+                        f"⏰ Tempo esgotado! A resposta era **{q['display']}**. Ninguém levou essa 😅",
+                        allowed_mentions=MENTIONS,
+                    )
+                if idx < len(questions) and not session["cancelled"]:
+                    await asyncio.sleep(3)
+
+            if session["scores"]:
+                ranking = sorted(session["scores"].items(), key=lambda kv: kv[1], reverse=True)
+                medals = ("🥇", "🥈", "🥉")
+                lines = []
+                for pos, (uid, pts) in enumerate(ranking[:10]):
+                    badge = medals[pos] if pos < len(medals) else f"{pos + 1}º"
+                    lines.append(f"{badge} **{session['names'].get(uid, uid)}** — {pts} ponto(s)")
+                title = "🏆 FIM DO PARTY MODE — PLACAR FINAL" if not session["cancelled"] else "🛑 PARTY MODE ENCERRADO — PLACAR"
+                board = discord.Embed(title=title, description="\n".join(lines), colour=0x57F287)
+                await channel.send(embed=board, allowed_mentions=MENTIONS)
+            else:
+                msg = "🛑 Party Mode encerrado sem pontos." if session["cancelled"] else "🏆 Fim do Party Mode! Ninguém pontuou dessa vez — bora estudar o RPG 😂"
+                await channel.send(msg, allowed_mentions=MENTIONS)
+        except Exception:
+            log.exception("PARTY: erro durante a partida no canal %s.", channel.id)
+            try:
+                await channel.send("Deu um curto-circuito no Party Mode, tenta iniciar de novo!", allowed_mentions=MENTIONS)
+            except discord.HTTPException:
+                pass
+        finally:
+            self.active_parties.pop(channel.id, None)
+
     async def nudge_loop(self, guild):
         await asyncio.sleep(60)
         while not self.is_closed():
@@ -1259,6 +1515,43 @@ async def status_ia(interaction: discord.Interaction):
         f"- **Textos legíveis no total:** {s['readable']}{err_line}",
         ephemeral=True,
     )
+
+
+@bot.tree.command(name="party", description="Inicia um quiz interativo no chat sobre o RPG, fichas, skills, DC e Jovens Titãs!")
+@app_commands.guild_only()
+@app_commands.describe(rodadas="Quantidade de perguntas (3 a 15, padrão: 6)", tema="Tema das perguntas")
+@app_commands.choices(tema=[
+    app_commands.Choice(name="Misto (RPG + Fichas + DC/Titãs)", value="misto"),
+    app_commands.Choice(name="Só RPG, Fichas e Skills", value="rpg"),
+    app_commands.Choice(name="Só DC, Jovens Titãs e Liga da Justiça", value="dc"),
+])
+async def party(interaction: discord.Interaction, rodadas: app_commands.Range[int, 3, 15] = 6, tema: str = "misto"):
+    client = interaction.client
+    if interaction.guild_id != client.target:
+        return await interaction.response.send_message("Servidor não autorizado.", ephemeral=True)
+    if not isinstance(interaction.channel, discord.TextChannel):
+        return await interaction.response.send_message("Use o `/party` em um canal de texto.", ephemeral=True)
+    if interaction.channel.id in client.active_parties:
+        return await interaction.response.send_message("Já tem um Party Mode rolando neste canal! Use `/party_parar` pra encerrar.", ephemeral=True)
+    await interaction.response.send_message("🎉 Preparando o **Party Mode**... segura que vai começar!", ephemeral=True)
+    asyncio.create_task(client.run_party_game(interaction.channel, interaction.user.id, rodadas, tema))
+
+
+@bot.tree.command(name="party_parar", description="Encerra o Party Mode em andamento neste canal")
+@app_commands.guild_only()
+async def party_parar(interaction: discord.Interaction):
+    client = interaction.client
+    if interaction.guild_id != client.target or not interaction.channel:
+        return await interaction.response.send_message("Servidor não autorizado.", ephemeral=True)
+    session = client.active_parties.get(interaction.channel.id)
+    if not session:
+        return await interaction.response.send_message("Não tem nenhum Party Mode rolando neste canal.", ephemeral=True)
+    if interaction.user.id != session["starter_id"] and not is_authorized(interaction):
+        return await interaction.response.send_message("Apenas quem iniciou o Party Mode ou um mestre pode parar.", ephemeral=True)
+    session["cancelled"] = True
+    session["accepting"] = False
+    session["event"].set()
+    await interaction.response.send_message("🛑 Encerrando o Party Mode...", ephemeral=True)
 
 
 if __name__ == "__main__":
