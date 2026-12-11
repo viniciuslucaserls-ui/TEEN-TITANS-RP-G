@@ -435,10 +435,8 @@ async def ensure_roleplay_structure(guild):
                             and confirmed.category_id == category.id
                             and confirmed.name == full_name):
                         log.info("ROLEPLAY: canal confirmado: %s / %s (%s)", category_name, full_name, channel.id)
-                        try:
-                            await pin_roleplay_scene(confirmed, category_name, name, guild.me.id)
-                        except Exception:
-                            log.exception("CENARIO-RP: falha ao fixar %s", full_name)
+                        # Preserve manual deletions and edits by the master.
+                        # RP scenery is no longer automatically published or pinned.
                     else:
                         log.warning("ROLEPLAY: canal não confirmado: %s / %s", category_name, full_name)
                 except (discord.HTTPException, discord.InvalidData):
