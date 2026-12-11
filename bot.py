@@ -29,22 +29,25 @@ ALLOWED_CHANNELS = {
     if value.strip()
 }
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
 GEMINI_SUPPORT_CHANNELS = {
     int(value.strip()) for value in os.getenv("GEMINI_SUPPORT_CHANNEL_IDS", "").split(",")
     if value.strip()
 }
-AI_COOLDOWN_SECONDS = 10
-AI_MAX_OUTPUT_TOKENS = 280
-AI_LORE_REFRESH_SECONDS = 300
+AI_COOLDOWN_SECONDS = 8
+AI_MAX_OUTPUT_TOKENS = 380
+AI_LORE_REFRESH_SECONDS = 180
 AI_SYSTEM_INSTRUCTION = (
-    "Você é um brother zoeiro e resenha do servidor de Discord do RPG 'TEEN TITANS RP/G'. "
-    "Fale como um ser humano normal no Discord: curto, natural, em português brasileiro coloquial (1 a 4 linhas, NO MÁXIMO um parágrafo curto). "
-    "PROIBIDO mandar textão, listas formais com bolinhas ou falar igual robô/atendente (nunca comece com 'Olá!', 'Como assistente...' ou 'Ótima pergunta!'). "
-    "Quando alguém perguntar sobre regras, ficha, raça, classe, skill ou combate, responda direto ao ponto usando APENAS os trechos oficiais enviados (sem inventar número; se precisar de aprovação, só diga pra ver com o Mestre). "
-    "Quando vierem com resenha, provocação ou zoeira (tipo 'quem é mais forte?', 'quem vai morrer primeiro?', 'quem sola quem?', 'minha build amassa a do fulano?'), "
-    "entre 100% na brincadeira: escolha um lado, provoque de leve, compare as fichas e skills reais da galera no contexto e use o nome de quem tá interagindo no chat agora pra zoar! "
-    "Nunca fique em cima do muro dizendo 'todos são fortes do seu jeito' — opine com humor e ousadia, mantendo a zoeira leve de amigos (sem ofensa pesada)."
+    "Você é o brother mais resenha e afiado do servidor de Discord do RPG 'TEEN TITANS RP/G'. "
+    "Fale 100% como um ser humano normal no Discord: curto, natural, em português brasileiro coloquial (1 a 4 linhas, no máximo 1 parágrafo). "
+    "PROIBIDO mandar textão, listas com bolinhas ou falar igual robô/atendente (nunca use 'Olá!', 'Como assistente...', 'Ótima pergunta!', 'Com certeza!'). "
+    "REGRA DE OURO CONTRA COISA SEM NEXO: você SÓ pode citar fichas, raças, classes, skills, atributos, regras ou piadas que REALMENTE estejam nos dados enviados no contexto. "
+    "NUNCA invente skill, poder, atributo ou história que não exista nos dados! "
+    "Se o contexto mostrar as fichas/skills reais da galera e o histórico do #geral, USE detalhes específicos e reais (nome do personagem, raça, classe, skill exata, fraqueza, piadas internas e memes que rolaram no #geral) pra comentar, comparar builds, provocar de leve e responder quem é mais forte ou quem vai cair primeiro. "
+    "Quando vierem com resenha ('quem sola quem?', 'quem morre primeiro?', 'quem tem a build mais roubada?'), escolha um lado com coragem usando as fichas reais e o pessoal que tá interagindo no chat agora — nunca fique em cima do muro! "
+    "Se alguém ainda não tiver ficha nos dados, zoe dizendo que nem ficha mandou ainda. "
+    "Se o contexto avisar que o conteúdo das mensagens está oculto por falta de Message Content Intent, NÃO invente ficha nem piada — avise na zoeira que ainda não consegue ler as fichas/chat porque falta ligar o 'Message Content Intent' no portal do Discord. "
+    "Em dúvidas sérias de regra, responda direto e exato pelas regras oficiais (e mande ver com o Mestre se depender de aprovação)."
 )
 AI_TOPIC_HINTS = {
     "atributos": ("atributo", "forca", "destreza", "constituicao", "sabedoria", "inteligencia", "carisma", "vigor", "vida", "hp", "energia"),
@@ -586,6 +589,8 @@ class Titans(discord.Client):
         self.rule_records = []
         self.ai_cooldowns = {}
         self.player_lore_summary = ""
+        self.geral_memory_summary = ""
+        self.lore_stats = {"sheets": 0, "skills": 0, "geral": 0, "readable": 0}
         self.player_lore_updated_at = 0.0
         self.genai_client = genai.Client(api_key=GEMINI_API_KEY) if (genai and GEMINI_API_KEY) else None
 
@@ -771,69 +776,123 @@ class Titans(discord.Client):
 
     async def load_player_lore(self):
         sections = []
-        for label, key in (("Fichas (#enviar-ficha)", "enviar_ficha"), ("Skills (#enviar-skills)", "enviar_skills")):
+        stats = {"sheets": 0, "skills": 0, "geral": 0, "readable": 0}
+        for label, key, stat_key, cap in (
+            ("Fichas (#enviar-ficha)", "enviar_ficha", "sheets", 12000),
+            ("Skills (#enviar-skills)", "enviar_skills", "skills", 8000),
+        ):
             channel = self.system_channels.get(key)
             if channel is None:
                 continue
             try:
                 per_author = {}
-                async for msg in channel.history(limit=60):
+                async for msg in channel.history(limit=100):
                     if msg.author.bot:
                         continue
-                    name = msg.author.display_name
+                    tag = (
+                        f"{msg.author.display_name} (@{msg.author.name})"
+                        if msg.author.display_name != msg.author.name
+                        else msg.author.display_name
+                    )
                     text = (msg.content or "").strip()
-                    if name not in per_author:
-                        per_author[name] = []
+                    if tag not in per_author:
+                        per_author[tag] = []
                     if text:
-                        per_author[name].append(text)
+                        per_author[tag].append(text)
+                        stats["readable"] += 1
+                stats[stat_key] = len(per_author)
                 if per_author:
                     lines = [f"### {label}"]
-                    for name, msgs in list(per_author.items())[:15]:
+                    used = 0
+                    for tag, msgs in list(per_author.items())[:25]:
                         if msgs:
-                            joined = " | ".join(reversed(msgs))
-                            joined = re.sub(r"\s+", " ", joined)[:450]
-                            lines.append(f"- {name}: {joined}")
+                            joined = "\n".join(reversed(msgs))
+                            joined = re.sub(r"[ \t]+", " ", joined)[:1500]
+                            entry = f"**{tag}:**\n{joined}"
                         else:
-                            lines.append(f"- {name}: (enviou mensagem neste canal; conteúdo oculto sem Message Content Intent)")
-                    sections.append("\n".join(lines))
+                            entry = f"**{tag}:** (enviou mensagem aqui, mas o texto está oculto — Message Content Intent desligado)"
+                        if used + len(entry) > cap and len(lines) > 1:
+                            break
+                        lines.append(entry)
+                        used += len(entry)
+                    sections.append("\n\n".join(lines))
             except discord.HTTPException as exc:
                 log.warning("SUPORTE-IA: falha ao ler %s: HTTP %s", key, exc.status)
-        combined = "\n\n".join(sections)
-        if len(combined) > 3200:
-            combined = combined[:3200].rstrip() + "..."
-        self.player_lore_summary = combined
+
+        self.player_lore_summary = "\n\n".join(sections)
+
+        geral_lines = []
+        geral = self.system_channels.get("geral")
+        if geral is not None:
+            try:
+                raw_geral = []
+                async for msg in geral.history(limit=150):
+                    text = (msg.content or "").strip()
+                    if not text:
+                        continue
+                    stats["readable"] += 1
+                    stats["geral"] += 1
+                    author_label = "Você (Bot)" if (self.user and msg.author.id == self.user.id) else msg.author.display_name
+                    clean = re.sub(r"\s+", " ", text)[:200]
+                    raw_geral.append(f"{author_label}: {clean}")
+                raw_geral.reverse()
+                used = 0
+                for line in reversed(raw_geral):
+                    if used + len(line) + 1 > 9000:
+                        break
+                    geral_lines.append(line)
+                    used += len(line) + 1
+                geral_lines.reverse()
+            except discord.HTTPException as exc:
+                log.warning("SUPORTE-IA: falha ao ler histórico do geral: HTTP %s", exc.status)
+
+        self.geral_memory_summary = "\n".join(geral_lines)
+        self.lore_stats = stats
         self.player_lore_updated_at = time.monotonic()
-        log.info("SUPORTE-IA: fichas/skills carregadas (%s chars).", len(combined))
+        log.info(
+            "SUPORTE-IA: memória atualizada (fichas=%s, skills=%s, geral=%s, msg_content=%s).",
+            stats["sheets"], stats["skills"], stats["geral"], self.intents.message_content,
+        )
 
     async def collect_recent_chat(self, channel):
         names = []
         recent_lines = []
         try:
-            async for msg in channel.history(limit=10):
-                if msg.author.bot:
+            async for msg in channel.history(limit=20):
+                is_self = self.user is not None and msg.author.id == self.user.id
+                if msg.author.bot and not is_self:
                     continue
-                name = msg.author.display_name
-                if name not in names:
+                name = "Você (Bot)" if is_self else msg.author.display_name
+                if not is_self and name not in names:
                     names.append(name)
                 text = (msg.content or "").strip()
                 if text:
-                    clean = re.sub(r"\s+", " ", text)[:140]
+                    clean = re.sub(r"\s+", " ", text)[:220]
                     recent_lines.append(f"{name}: {clean}")
         except discord.HTTPException:
             pass
         recent_lines.reverse()
-        return names[:10], recent_lines[-6:]
+        return names[:12], recent_lines[-15:]
 
     def ask_gemini(self, question, author_name, recent_names, recent_lines):
-        rule_context = select_rule_context(question, self.rule_records, max_sections=3, max_chars=3200)
-        parts = [f"Trechos oficiais do sistema:\n{rule_context}"]
+        rule_context = select_rule_context(question, self.rule_records, max_sections=3, max_chars=3000)
+        parts = []
+        if not self.intents.message_content:
+            parts.append(
+                "⚠️ AVISO DE SISTEMA: Message Content Intent está DESLIGADO no Discord. "
+                "Você NÃO consegue ler o texto das fichas, das skills nem das mensagens antigas do chat. "
+                "NÃO invente detalhes de ficha/skill/piada — avise na zoeira que falta ativar o Message Content Intent no portal do Discord."
+            )
         if self.player_lore_summary:
-            parts.append(f"Fichas e Skills enviadas pelos jogadores:\n{self.player_lore_summary}")
+            parts.append(f"=== FICHAS E SKILLS REAIS DOS JOGADORES ===\n{self.player_lore_summary}")
+        if self.geral_memory_summary:
+            parts.append(f"=== HISTÓRICO RECENTE DO #GERAL (MEMES, PIADAS E CONVERSAS DO SERVIDOR) ===\n{self.geral_memory_summary}")
+        parts.append(f"=== REGRAS OFICIAIS RELEVANTES ===\n{rule_context}")
         if recent_names:
-            parts.append(f"Galera interagindo agora neste chat: {', '.join(recent_names)}")
+            parts.append(f"Galera interagindo agora neste canal: {', '.join(recent_names)}")
         if recent_lines:
-            parts.append("Últimas falas no chat:\n" + "\n".join(recent_lines))
-        parts.append(f"Mensagem atual de {author_name}: {question}")
+            parts.append("=== ÚLTIMAS MENSAGENS NESTE CANAL ===\n" + "\n".join(recent_lines))
+        parts.append(f"Mensagem atual dirigida a você por {author_name}: {question}")
         prompt = "\n\n".join(parts)
         interaction = self.genai_client.interactions.create(
             model=GEMINI_MODEL,
@@ -1127,6 +1186,29 @@ async def ativar_ia(interaction: discord.Interaction):
     if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
         return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
     await interaction.response.send_modal(SetGeminiKeyModal())
+
+
+@bot.tree.command(name="status_ia", description="Mostra status da IA, intents e quantas fichas/mensagens ela leu")
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+async def status_ia(interaction: discord.Interaction):
+    client = interaction.client
+    if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+        return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+    await client.load_player_lore()
+    s = client.lore_stats
+    mc = "✅ ATIVADA" if client.intents.message_content else "❌ DESATIVADA (o Discord oculta textos de fichas/skills/geral!)"
+    ia = f"✅ Ativa (`{GEMINI_MODEL}`)" if client.genai_client else "❌ Sem chave (use `/ativar_ia`)"
+    await interaction.response.send_message(
+        f"**Status da IA da Torre T**\n"
+        f"- **Gemini:** {ia}\n"
+        f"- **Message Content Intent:** {mc}\n"
+        f"- **Fichas lidas (`#enviar-ficha`):** {s['sheets']} autor(es)\n"
+        f"- **Skills lidas (`#enviar-skills`):** {s['skills']} autor(es)\n"
+        f"- **Mensagens lidas no `#geral`:** {s['geral']} mensagem(ns)\n"
+        f"- **Textos legíveis no total:** {s['readable']}",
+        ephemeral=True,
+    )
 
 
 if __name__ == "__main__":
