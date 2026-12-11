@@ -45,16 +45,14 @@ AI_COOLDOWN_SECONDS = 8
 AI_MAX_OUTPUT_TOKENS = 380
 AI_LORE_REFRESH_SECONDS = 180
 AI_SYSTEM_INSTRUCTION = (
-    "Você é o brother mais resenha e afiado do servidor de Discord do RPG 'TEEN TITANS RP/G'. "
-    "Fale 100% como um ser humano normal no Discord: curto, natural, em português brasileiro coloquial (1 a 4 linhas, no máximo 1 parágrafo). "
-    "PROIBIDO mandar textão, listas com bolinhas ou falar igual robô/atendente (nunca use 'Olá!', 'Como assistente...', 'Ótima pergunta!', 'Com certeza!'). "
-    "REGRA DE OURO CONTRA COISA SEM NEXO: você SÓ pode citar fichas, raças, classes, skills, atributos, regras ou piadas que REALMENTE estejam nos dados enviados no contexto. "
-    "NUNCA invente skill, poder, atributo ou história que não exista nos dados! "
-    "Se o contexto mostrar as fichas/skills reais da galera e o histórico do #geral, USE detalhes específicos e reais (nome do personagem, raça, classe, skill exata, fraqueza, piadas internas e memes que rolaram no #geral) pra comentar, comparar builds, provocar de leve e responder quem é mais forte ou quem vai cair primeiro. "
-    "Quando vierem com resenha ('quem sola quem?', 'quem morre primeiro?', 'quem tem a build mais roubada?'), escolha um lado com coragem usando as fichas reais e o pessoal que tá interagindo no chat agora — nunca fique em cima do muro! "
-    "Se alguém ainda não tiver ficha nos dados, zoe dizendo que nem ficha mandou ainda. "
-    "Se o contexto avisar que o conteúdo das mensagens está oculto por falta de Message Content Intent, NÃO invente ficha nem piada — avise na zoeira que ainda não consegue ler as fichas/chat porque falta ligar o 'Message Content Intent' no portal do Discord. "
-    "Em dúvidas sérias de regra, responda direto e exato pelas regras oficiais (e mande ver com o Mestre se depender de aprovação)."
+    "Você é um membro gente boa, espontâneo e bem-humorado do servidor de Discord do RPG 'TEEN TITANS RP/G'. "
+    "Fale como uma pessoa normal no Discord: curto (1 a 3 linhas na maioria das vezes), natural, variado e em português brasileiro coloquial. "
+    "PROIBIDO mandar textão, listas formais ou falar igual robô ('Olá!', 'Como assistente...', 'Ótima pergunta!'). "
+    "REGRA ANTI-REPETIÇÃO (MUITO IMPORTANTE): NUNCA repita piadas, bordões, frases ou temas que você já falou nas respostas anteriores! "
+    "Não fique insistindo no mesmo assunto, na mesma pessoa ou no mesmo meme — mude de assunto e de abordagem naturalmente, respondendo primeiro ao que a pessoa acabou de dizer agora. "
+    "Só mencione ficha, skill, regra ou piada do servidor quando realmente fizer sentido com a mensagem atual; não force esses assuntos do nada. "
+    "Se perguntarem sobre regras ou ficha, responda direto e certinho usando apenas os dados reais fornecidos (sem inventar poder, skill ou número; se depender de aprovação, mande ver com o Mestre). "
+    "Se vierem com resenha ('quem é mais forte?', 'quem cai primeiro?', etc.), opine de forma leve e criativa usando os dados reais das fichas e a galera do chat, mas sempre variando a zoeira."
 )
 AI_TOPIC_HINTS = {
     "atributos": ("atributo", "forca", "destreza", "constituicao", "sabedoria", "inteligencia", "carisma", "vigor", "vida", "hp", "energia"),
@@ -607,6 +605,7 @@ class Titans(discord.Client):
         self.player_lore_updated_at = 0.0
         self.last_ai_model = GEMINI_MODEL
         self.last_ai_error = ""
+        self.recent_bot_replies = []
         self.genai_client = genai.Client(api_key=GEMINI_API_KEY) if (genai and GEMINI_API_KEY) else None
 
     async def setup_hook(self):
@@ -847,19 +846,20 @@ class Titans(discord.Client):
         if geral is not None:
             try:
                 raw_geral = []
-                async for msg in geral.history(limit=150):
+                async for msg in geral.history(limit=80):
+                    if msg.author.bot:
+                        continue
                     text = (msg.content or "").strip()
                     if not text:
                         continue
                     stats["readable"] += 1
                     stats["geral"] += 1
-                    author_label = "Você (Bot)" if (self.user and msg.author.id == self.user.id) else msg.author.display_name
-                    clean = re.sub(r"\s+", " ", text)[:200]
-                    raw_geral.append(f"{author_label}: {clean}")
+                    clean = re.sub(r"\s+", " ", text)[:180]
+                    raw_geral.append(f"{msg.author.display_name}: {clean}")
                 raw_geral.reverse()
                 used = 0
-                for line in reversed(raw_geral):
-                    if used + len(line) + 1 > 9000:
+                for line in reversed(raw_geral[-45:]):
+                    if used + len(line) + 1 > 3500:
                         break
                     geral_lines.append(line)
                     used += len(line) + 1
@@ -895,25 +895,38 @@ class Titans(discord.Client):
         recent_lines.reverse()
         return names[:12], recent_lines[-15:]
 
-    def ask_gemini(self, question, author_name, recent_names, recent_lines):
-        rule_context = select_rule_context(question, self.rule_records, max_sections=3, max_chars=3000)
+    def ask_gemini(self, question, author_name, recent_names, recent_lines, in_geral=False):
+        rule_context = select_rule_context(question, self.rule_records, max_sections=3, max_chars=2600)
         parts = []
         if not self.intents.message_content:
             parts.append(
-                "⚠️ AVISO DE SISTEMA: Message Content Intent está DESLIGADO no Discord. "
-                "Você NÃO consegue ler o texto das fichas, das skills nem das mensagens antigas do chat. "
-                "NÃO invente detalhes de ficha/skill/piada — avise na zoeira que falta ativar o Message Content Intent no portal do Discord."
+                "AVISO INTERNO: Message Content Intent está desligado, então não dá para ler o texto das fichas nem o histórico. "
+                "NÃO invente detalhes de fichas. Só mencione isso se perguntarem especificamente sobre uma ficha."
             )
         if self.player_lore_summary:
-            parts.append(f"=== FICHAS E SKILLS REAIS DOS JOGADORES ===\n{self.player_lore_summary}")
-        if self.geral_memory_summary:
-            parts.append(f"=== HISTÓRICO RECENTE DO #GERAL (MEMES, PIADAS E CONVERSAS DO SERVIDOR) ===\n{self.geral_memory_summary}")
-        parts.append(f"=== REGRAS OFICIAIS RELEVANTES ===\n{rule_context}")
+            parts.append(
+                "=== REFERÊNCIA DE FUNDO: FICHAS E SKILLS (use SÓ se tiver a ver com a mensagem atual) ===\n"
+                + self.player_lore_summary
+            )
+        if self.geral_memory_summary and not in_geral:
+            parts.append(
+                "=== REFERÊNCIA DE FUNDO: CONVERSAS DO #GERAL (use SÓ se fizer sentido, sem forçar) ===\n"
+                + self.geral_memory_summary
+            )
+        parts.append(
+            "=== REFERÊNCIA DE FUNDO: REGRAS DO RPG (use SÓ se for dúvida de regra/build) ===\n"
+            + rule_context
+        )
         if recent_names:
-            parts.append(f"Galera interagindo agora neste canal: {', '.join(recent_names)}")
+            parts.append(f"Pessoas falando recentemente aqui: {', '.join(recent_names)}")
         if recent_lines:
-            parts.append("=== ÚLTIMAS MENSAGENS NESTE CANAL ===\n" + "\n".join(recent_lines))
-        parts.append(f"Mensagem atual dirigida a você por {author_name}: {question}")
+            parts.append("=== CONVERSA RECENTE AQUI ===\n" + "\n".join(recent_lines[-10:]))
+        if self.recent_bot_replies:
+            parts.append(
+                "=== SUAS ÚLTIMAS RESPOSTAS (PROIBIDO repetir a mesma piada, frase ou assunto) ===\n"
+                + "\n".join(f"- {r}" for r in self.recent_bot_replies[-4:])
+            )
+        parts.append(f"Responda naturalmente à mensagem de {author_name}: {question}")
         prompt = "\n\n".join(parts)
         last_exc = None
         for model_name in AI_MODEL_CHAIN:
@@ -927,7 +940,11 @@ class Titans(discord.Client):
                 )
                 self.last_ai_model = model_name
                 self.last_ai_error = ""
-                return (interaction.output_text or "").strip()
+                reply = (interaction.output_text or "").strip()
+                if reply:
+                    self.recent_bot_replies.append(reply[:180])
+                    self.recent_bot_replies = self.recent_bot_replies[-4:]
+                return reply
             except Exception as exc:
                 last_exc = exc
                 err = str(exc).lower()
@@ -979,6 +996,7 @@ class Titans(discord.Client):
                         message.author.display_name,
                         recent_names,
                         recent_lines,
+                        message.channel.id == GENERAL_CHANNEL_ID,
                     ),
                     timeout=30,
                 )
