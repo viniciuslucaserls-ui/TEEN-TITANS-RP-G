@@ -29,7 +29,14 @@ ALLOWED_CHANNELS = {
     if value.strip()
 }
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+AI_MODEL_CHAIN = tuple(dict.fromkeys((
+    GEMINI_MODEL,
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemma-4-31b-it",
+    "gemini-4-hydrogen",
+)))
 GEMINI_SUPPORT_CHANNELS = {
     int(value.strip()) for value in os.getenv("GEMINI_SUPPORT_CHANNEL_IDS", "").split(",")
     if value.strip()
@@ -598,6 +605,8 @@ class Titans(discord.Client):
         self.geral_memory_summary = ""
         self.lore_stats = {"sheets": 0, "skills": 0, "geral": 0, "readable": 0}
         self.player_lore_updated_at = 0.0
+        self.last_ai_model = GEMINI_MODEL
+        self.last_ai_error = ""
         self.genai_client = genai.Client(api_key=GEMINI_API_KEY) if (genai and GEMINI_API_KEY) else None
 
     async def setup_hook(self):
@@ -906,14 +915,27 @@ class Titans(discord.Client):
             parts.append("=== ÚLTIMAS MENSAGENS NESTE CANAL ===\n" + "\n".join(recent_lines))
         parts.append(f"Mensagem atual dirigida a você por {author_name}: {question}")
         prompt = "\n\n".join(parts)
-        interaction = self.genai_client.interactions.create(
-            model=GEMINI_MODEL,
-            input=prompt,
-            system_instruction=AI_SYSTEM_INSTRUCTION,
-            generation_config={"max_output_tokens": AI_MAX_OUTPUT_TOKENS},
-            store=False,
-        )
-        return (interaction.output_text or "").strip()
+        last_exc = None
+        for model_name in AI_MODEL_CHAIN:
+            try:
+                interaction = self.genai_client.interactions.create(
+                    model=model_name,
+                    input=prompt,
+                    system_instruction=AI_SYSTEM_INSTRUCTION,
+                    generation_config={"max_output_tokens": AI_MAX_OUTPUT_TOKENS},
+                    store=False,
+                )
+                self.last_ai_model = model_name
+                self.last_ai_error = ""
+                return (interaction.output_text or "").strip()
+            except Exception as exc:
+                last_exc = exc
+                err = str(exc).lower()
+                if any(tok in err for tok in ("429", "too_many_requests", "rate limit", "quota", "resource_exhausted", "404", "not found")):
+                    log.warning("SUPORTE-IA: modelo %s indisponível/sem cota; tentando próximo fallback.", model_name)
+                    continue
+                raise
+        raise last_exc
 
     async def handle_ai_mention(self, message):
         if GEMINI_SUPPORT_CHANNELS and message.channel.id not in GEMINI_SUPPORT_CHANNELS:
@@ -968,11 +990,12 @@ class Titans(discord.Client):
             log.info("SUPORTE-IA: resposta enviada para %s (%s) no canal %s.",
                      message.author.name, message.author.id, message.channel.id)
         except Exception as exc:
+            self.last_ai_error = f"{type(exc).__name__}: {str(exc)[:180]}"
             err = str(exc).lower()
-            if "429" in err or "quota" in err or "resource_exhausted" in err or "rate" in err:
-                log.warning("SUPORTE-IA: limite de cota atingido: %s", exc)
+            if any(tok in err for tok in ("429", "too_many_requests", "rate limit", "quota", "resource_exhausted")):
+                log.warning("SUPORTE-IA: limite de cota atingido em todos os modelos: %s", exc)
                 await message.reply(
-                    "Bati o limite de consultas por agora — tenta daqui a pouco ou chama o Mestre!",
+                    "Bati o limite gratuito de todos os modelos por agora — tenta daqui a pouco ou chama o Mestre!",
                     allowed_mentions=USER_MENTIONS,
                 )
             else:
@@ -1205,15 +1228,17 @@ async def status_ia(interaction: discord.Interaction):
     await client.load_player_lore()
     s = client.lore_stats
     mc = "✅ ATIVADA" if client.intents.message_content else "❌ DESATIVADA (o Discord oculta textos de fichas/skills/geral!)"
-    ia = f"✅ Ativa (`{GEMINI_MODEL}`)" if client.genai_client else "❌ Sem chave (use `/ativar_ia`)"
+    ia = f"✅ Ativa (`{client.last_ai_model}`)" if client.genai_client else "❌ Sem chave (use `/ativar_ia`)"
+    err_line = f"\n- **Último erro:** `{client.last_ai_error}`" if client.last_ai_error else ""
     await interaction.followup.send(
         f"**Status da IA da Torre T**\n"
         f"- **Gemini:** {ia}\n"
+        f"- **Fallback:** `{', '.join(AI_MODEL_CHAIN)}`\n"
         f"- **Message Content Intent:** {mc}\n"
         f"- **Fichas lidas (`#enviar-ficha`):** {s['sheets']} autor(es)\n"
         f"- **Skills lidas (`#enviar-skills`):** {s['skills']} autor(es)\n"
         f"- **Mensagens lidas no `#geral`:** {s['geral']} mensagem(ns)\n"
-        f"- **Textos legíveis no total:** {s['readable']}",
+        f"- **Textos legíveis no total:** {s['readable']}{err_line}",
         ephemeral=True,
     )
 
