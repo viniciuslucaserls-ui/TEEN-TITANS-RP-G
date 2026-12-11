@@ -160,6 +160,50 @@ async def ensure_system_structure(guild):
     return result
 
 
+
+async def ensure_roleplay_structure(guild):
+    """Create only the two requested RP categories and their text channels."""
+    if guild.id != SYSTEM_GUILD_ID:
+        return
+    plan = (
+        ("『 GOTHAM CITY 』", ("ruas-escuras", "becos", "praça-central",
+         "área-residencial", "the-narrows", "clube-iceberg", "amusement-mile",
+         "esgotos-e-túneis-subterrâneos")),
+        ("『 TORRE T 』", ("entrada", "corredores", "cozinha", "sala-de-descanso",
+         "sala-de-reunião", "garagem", "laboratório")),
+    )
+    reason = "Canais de roleplay solicitados pelo mestre"
+    for category_name, names in plan:
+        try:
+            matches = [c for c in guild.categories if c.name == category_name]
+            if len(matches) > 1:
+                log.warning("ROLEPLAY: categoria ambígua: %s", category_name)
+                continue
+            category = matches[0] if matches else await guild.create_category(category_name, reason=reason)
+            log.info("ROLEPLAY: categoria confirmada: %s (%s)", category.name, category.id)
+            for name in names:
+                full_name = "⌘┊" + name
+                existing = [c for c in category.text_channels if c.name == full_name]
+                if len(existing) > 1:
+                    log.warning("ROLEPLAY: canal ambíguo: %s / %s", category_name, full_name)
+                    continue
+                try:
+                    channel = existing[0] if existing else await guild.create_text_channel(
+                        full_name, category=category, reason=reason)
+                    confirmed = await guild.fetch_channel(channel.id)
+                    if (isinstance(confirmed, discord.TextChannel)
+                            and confirmed.guild.id == guild.id
+                            and confirmed.category_id == category.id
+                            and confirmed.name == full_name):
+                        log.info("ROLEPLAY: canal confirmado: %s / %s (%s)", category_name, full_name, channel.id)
+                    else:
+                        log.warning("ROLEPLAY: canal não confirmado: %s / %s", category_name, full_name)
+                except (discord.HTTPException, discord.InvalidData):
+                    log.exception("ROLEPLAY: falha no canal %s / %s", category_name, full_name)
+        except (discord.HTTPException, discord.InvalidData):
+            log.exception("ROLEPLAY: falha na categoria %s", category_name)
+
+
 def roll(expression):
     match = re.fullmatch(r"(\d{0,2})d(\d{1,4})([+-]\d{1,4})?", expression.lower().replace(" ", ""))
     if not match:
@@ -320,6 +364,7 @@ class Titans(discord.Client):
                 log.info("Canal visível: %s (%s)", channel.name, channel.id)
         try:
             self.system_channels = await ensure_system_structure(guild)
+            await ensure_roleplay_structure(guild)
             # One-off message explicitly requested by the master.
             try:
                 from datetime import datetime, timezone
