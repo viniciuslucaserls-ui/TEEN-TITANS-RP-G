@@ -493,6 +493,43 @@ class SendGeneralModal(discord.ui.Modal, title="Enviar mensagem no Geral"):
             await interaction.response.send_message(f"Falha ao enviar: HTTP {exc.status}", ephemeral=True)
 
 
+class SetGeminiKeyModal(discord.ui.Modal, title="Ativar Suporte de IA (Gemini)"):
+    api_key = discord.ui.TextInput(
+        label="GEMINI_API_KEY",
+        style=discord.TextStyle.short,
+        placeholder="Cole sua chave do Google AI Studio aqui...",
+        max_length=200,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        client = interaction.client
+        if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+            return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+        if genai is None:
+            return await interaction.response.send_message(
+                "Pacote `google-genai` não instalado no servidor.", ephemeral=True
+            )
+        key = self.api_key.value.strip()
+        if not key:
+            return await interaction.response.send_message("Chave vazia.", ephemeral=True)
+        try:
+            client.genai_client = genai.Client(api_key=key)
+            log.info("SUPORTE-IA: chave Gemini ativada em memória por %s (%s).",
+                     interaction.user.name, interaction.user.id)
+            await interaction.response.send_message(
+                "✅ Suporte de IA ativado em memória! Agora basta marcar o bot com qualquer dúvida do RPG.\n"
+                "*(Obs.: a chave não foi salva em mensagens nem no Git; se o Railway reiniciar, cole novamente ou adicione em Variables.)*",
+                ephemeral=True,
+            )
+        except Exception as exc:
+            log.warning("SUPORTE-IA: falha ao inicializar cliente Gemini: %s", type(exc).__name__)
+            await interaction.response.send_message(
+                f"Não foi possível inicializar o Gemini com essa chave ({type(exc).__name__}).",
+                ephemeral=True,
+            )
+
+
 class ControlPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -507,6 +544,17 @@ class ControlPanelView(discord.ui.View):
         if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
             return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
         await interaction.response.send_modal(SendGeneralModal())
+
+    @discord.ui.button(
+        label="🔑 Ativar IA (Gemini)",
+        style=discord.ButtonStyle.secondary,
+        custom_id="titans:set_gemini_key",
+    )
+    async def set_gemini_key(self, interaction: discord.Interaction, button: discord.ui.Button):
+        client = interaction.client
+        if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+            return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+        await interaction.response.send_modal(SetGeminiKeyModal())
 
 
 class Titans(discord.Client):
@@ -979,10 +1027,20 @@ async def painel(interaction: discord.Interaction):
     if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
         return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
     await interaction.response.send_message(
-        f"Clique no botão abaixo para mandar mensagem em tempo real em <#{GENERAL_CHANNEL_ID}>:",
+        f"Clique no botão abaixo para mandar mensagem em tempo real em <#{GENERAL_CHANNEL_ID}> ou ativar a IA:",
         view=ControlPanelView(),
         ephemeral=True,
     )
+
+
+@bot.tree.command(name="ativar_ia", description="Ativa o suporte de IA colando a GEMINI_API_KEY de forma privada (em memória)")
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+async def ativar_ia(interaction: discord.Interaction):
+    client = interaction.client
+    if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+        return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+    await interaction.response.send_modal(SetGeminiKeyModal())
 
 
 if __name__ == "__main__":
