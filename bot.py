@@ -206,7 +206,9 @@ CONTROL_PANEL_MARKER = MARKER + "painel-controle"
 def is_authorized(interaction):
     client = interaction.client
     return interaction.guild_id == client.target and (
-        interaction.permissions.manage_guild or interaction.user.id in AUTHORIZED_USER_IDS
+        interaction.permissions.administrator
+        or interaction.permissions.manage_guild
+        or interaction.user.id in AUTHORIZED_USER_IDS
     )
 RACES_CHANNEL_ID = 1577140735004909578
 CLASSES_CHANNEL_ID = 1577137205841887283
@@ -755,6 +757,12 @@ class Titans(discord.Client):
             return
         self.target = guild.id
         log.info("Bot online no servidor configurado: %s", guild.id)
+        try:
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+            log.info("Comandos de barra sincronizados imediatamente no servidor %s.", guild.id)
+        except discord.HTTPException:
+            log.exception("Sincronização inicial dos comandos falhou; continuando.")
         for channel in guild.text_channels:
             if guild.me and channel.permissions_for(guild.me).view_channel:
                 log.info("Canal visível: %s (%s)", channel.name, channel.id)
@@ -800,11 +808,6 @@ class Titans(discord.Client):
                     self.nudge_task = asyncio.create_task(self.nudge_loop(guild))
             else:
                 log.warning("BOAS-VINDAS/COBRANÇA: pausadas; Server Members Intent indisponível. Publicações e dados continuam ativos.")
-            try:
-                self.tree.copy_global_to(guild=guild)
-                await self.tree.sync(guild=guild)
-            except discord.HTTPException:
-                log.exception("Sincronização dos comandos falhou; publicações preservadas.")
         except Exception:
             log.exception("Falha na inicialização ou sincronização; revise as configurações.")
 
@@ -1448,9 +1451,8 @@ async def rolar(interaction: discord.Interaction, dados: str):
 
 @bot.tree.command(name="canais", description="Lista canais de texto visíveis ao bot e ao mestre")
 @app_commands.guild_only()
-@app_commands.default_permissions(manage_guild=True)
 async def canais(interaction: discord.Interaction):
-    if interaction.guild_id != bot.target or not interaction.permissions.manage_guild:
+    if not is_authorized(interaction):
         return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
     lines = [
         f"#{c.name} — `{c.id}`" for c in interaction.guild.text_channels
