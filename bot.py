@@ -34,15 +34,17 @@ GEMINI_SUPPORT_CHANNELS = {
     int(value.strip()) for value in os.getenv("GEMINI_SUPPORT_CHANNEL_IDS", "").split(",")
     if value.strip()
 }
-AI_COOLDOWN_SECONDS = 15
-AI_MAX_OUTPUT_TOKENS = 500
+AI_COOLDOWN_SECONDS = 10
+AI_MAX_OUTPUT_TOKENS = 280
+AI_LORE_REFRESH_SECONDS = 300
 AI_SYSTEM_INSTRUCTION = (
-    "Você é o assistente de suporte da Torre T para o RPG 'TEEN TITANS RP/G' no Discord. "
-    "Responda sempre em português do Brasil, de forma amigável, clara e direta (ideal para Discord, sem textão). "
-    "Baseie-se ESTRITAMENTE nos trechos oficiais de regras fornecidos no contexto. "
-    "Nunca invente regras, bônus, fórmulas ou exceções que não estejam nos trechos. "
-    "Se algo não estiver nas regras fornecidas ou depender de aprovação/decisão narrativa, diga claramente para consultar o Mestre. "
-    "Não narre cenas de RP nem interprete personagens — apenas tire dúvidas sobre ficha, raças, classes, skills, combate e sistemas."
+    "Você é um brother zoeiro e resenha do servidor de Discord do RPG 'TEEN TITANS RP/G'. "
+    "Fale como um ser humano normal no Discord: curto, natural, em português brasileiro coloquial (1 a 4 linhas, NO MÁXIMO um parágrafo curto). "
+    "PROIBIDO mandar textão, listas formais com bolinhas ou falar igual robô/atendente (nunca comece com 'Olá!', 'Como assistente...' ou 'Ótima pergunta!'). "
+    "Quando alguém perguntar sobre regras, ficha, raça, classe, skill ou combate, responda direto ao ponto usando APENAS os trechos oficiais enviados (sem inventar número; se precisar de aprovação, só diga pra ver com o Mestre). "
+    "Quando vierem com resenha, provocação ou zoeira (tipo 'quem é mais forte?', 'quem vai morrer primeiro?', 'quem sola quem?', 'minha build amassa a do fulano?'), "
+    "entre 100% na brincadeira: escolha um lado, provoque de leve, compare as fichas e skills reais da galera no contexto e use o nome de quem tá interagindo no chat agora pra zoar! "
+    "Nunca fique em cima do muro dizendo 'todos são fortes do seu jeito' — opine com humor e ousadia, mantendo a zoeira leve de amigos (sem ofensa pesada)."
 )
 AI_TOPIC_HINTS = {
     "atributos": ("atributo", "forca", "destreza", "constituicao", "sabedoria", "inteligencia", "carisma", "vigor", "vida", "hp", "energia"),
@@ -220,6 +222,10 @@ async def ensure_system_structure(guild):
             if len(sheet_matches) == 1:
                 result["enviar_ficha"] = sheet_matches[0]
                 log.info("ESTRUTURA: canal enviar-ficha confirmado (%s)", result["enviar_ficha"].id)
+            skill_matches = [c for c in category.text_channels if "enviar-skill" in c.name.lower()]
+            if len(skill_matches) == 1:
+                result["enviar_skills"] = skill_matches[0]
+                log.info("ESTRUTURA: canal enviar-skills confirmado (%s)", result["enviar_skills"].id)
         else:
             log.warning("ESTRUTURA: categoria FICHA indisponível.")
     except (discord.HTTPException, discord.InvalidData):
@@ -229,6 +235,11 @@ async def ensure_system_structure(guild):
         if len(fallback) == 1:
             result["enviar_ficha"] = fallback[0]
             log.info("ESTRUTURA: canal enviar-ficha encontrado (%s)", result["enviar_ficha"].id)
+    if "enviar_skills" not in result:
+        fallback_skills = [c for c in guild.text_channels if "enviar-skill" in c.name.lower()]
+        if len(fallback_skills) == 1:
+            result["enviar_skills"] = fallback_skills[0]
+            log.info("ESTRUTURA: canal enviar-skills encontrado (%s)", result["enviar_skills"].id)
     try:
         geral = guild.get_channel(GENERAL_CHANNEL_ID)
         if geral is None:
@@ -558,9 +569,10 @@ class ControlPanelView(discord.ui.View):
 
 
 class Titans(discord.Client):
-    def __init__(self, enable_members=True):
+    def __init__(self, enable_members=True, enable_message_content=True):
         intents = discord.Intents.default()
         intents.members = enable_members
+        intents.message_content = enable_message_content
         super().__init__(intents=intents, allowed_mentions=MENTIONS)
         self.tree = app_commands.CommandTree(self)
         self.target = None
@@ -575,6 +587,8 @@ class Titans(discord.Client):
         self.nudge_task = None
         self.rule_records = []
         self.ai_cooldowns = {}
+        self.player_lore_summary = ""
+        self.player_lore_updated_at = 0.0
         self.genai_client = genai.Client(api_key=GEMINI_API_KEY) if (genai and GEMINI_API_KEY) else None
 
     async def setup_hook(self):
@@ -680,6 +694,7 @@ class Titans(discord.Client):
                     log.exception("Publicação %s falhou; continuando.", record["id"])
             await self.retire_races(records)
             await self.ensure_control_panel(guild)
+            await self.load_player_lore()
             if self.intents.members:
                 await self.load_sheet_authors()
                 if self.nudge_task is None or self.nudge_task.done():
@@ -739,11 +754,15 @@ class Titans(discord.Client):
         enviar_ficha = self.system_channels.get("enviar_ficha")
         if enviar_ficha is not None and message.channel.id == enviar_ficha.id:
             self.sheet_authors.add(message.author.id)
+            self.player_lore_updated_at = 0.0
             if self.current_nudge_target == message.author.id:
                 self.current_nudge_target = None
                 self.next_nudge_at = time.monotonic() + NUDGE_REPLY_DELAY_SECONDS
                 log.info("COBRANÇA: %s enviou ficha; próximo aviso liberado.", message.author.id)
             return
+        enviar_skills = self.system_channels.get("enviar_skills")
+        if enviar_skills is not None and message.channel.id == enviar_skills.id:
+            self.player_lore_updated_at = 0.0
         if message.channel.id == GENERAL_CHANNEL_ID and self.current_nudge_target == message.author.id:
             self.current_nudge_target = None
             self.next_nudge_at = time.monotonic() + NUDGE_REPLY_DELAY_SECONDS
@@ -752,12 +771,72 @@ class Titans(discord.Client):
                 and not message.mention_everyone):
             await self.handle_ai_mention(message)
 
-    def ask_gemini(self, question, author_name):
-        context = select_rule_context(question, self.rule_records)
-        prompt = (
-            f"Trechos oficiais do sistema TEEN TITANS RP/G:\n\n{context}\n\n"
-            f"Pergunta do jogador ({author_name}): {question}"
-        )
+    async def load_player_lore(self):
+        sections = []
+        for label, key in (("Fichas (#enviar-ficha)", "enviar_ficha"), ("Skills (#enviar-skills)", "enviar_skills")):
+            channel = self.system_channels.get(key)
+            if channel is None:
+                continue
+            try:
+                per_author = {}
+                async for msg in channel.history(limit=60):
+                    if msg.author.bot:
+                        continue
+                    name = msg.author.display_name
+                    text = (msg.content or "").strip()
+                    if name not in per_author:
+                        per_author[name] = []
+                    if text:
+                        per_author[name].append(text)
+                if per_author:
+                    lines = [f"### {label}"]
+                    for name, msgs in list(per_author.items())[:15]:
+                        if msgs:
+                            joined = " | ".join(reversed(msgs))
+                            joined = re.sub(r"\s+", " ", joined)[:450]
+                            lines.append(f"- {name}: {joined}")
+                        else:
+                            lines.append(f"- {name}: (enviou mensagem neste canal; conteúdo oculto sem Message Content Intent)")
+                    sections.append("\n".join(lines))
+            except discord.HTTPException as exc:
+                log.warning("SUPORTE-IA: falha ao ler %s: HTTP %s", key, exc.status)
+        combined = "\n\n".join(sections)
+        if len(combined) > 3200:
+            combined = combined[:3200].rstrip() + "..."
+        self.player_lore_summary = combined
+        self.player_lore_updated_at = time.monotonic()
+        log.info("SUPORTE-IA: fichas/skills carregadas (%s chars).", len(combined))
+
+    async def collect_recent_chat(self, channel):
+        names = []
+        recent_lines = []
+        try:
+            async for msg in channel.history(limit=10):
+                if msg.author.bot:
+                    continue
+                name = msg.author.display_name
+                if name not in names:
+                    names.append(name)
+                text = (msg.content or "").strip()
+                if text:
+                    clean = re.sub(r"\s+", " ", text)[:140]
+                    recent_lines.append(f"{name}: {clean}")
+        except discord.HTTPException:
+            pass
+        recent_lines.reverse()
+        return names[:10], recent_lines[-6:]
+
+    def ask_gemini(self, question, author_name, recent_names, recent_lines):
+        rule_context = select_rule_context(question, self.rule_records, max_sections=3, max_chars=3200)
+        parts = [f"Trechos oficiais do sistema:\n{rule_context}"]
+        if self.player_lore_summary:
+            parts.append(f"Fichas e Skills enviadas pelos jogadores:\n{self.player_lore_summary}")
+        if recent_names:
+            parts.append(f"Galera interagindo agora neste chat: {', '.join(recent_names)}")
+        if recent_lines:
+            parts.append("Últimas falas no chat:\n" + "\n".join(recent_lines))
+        parts.append(f"Mensagem atual de {author_name}: {question}")
+        prompt = "\n\n".join(parts)
         interaction = self.genai_client.interactions.create(
             model=GEMINI_MODEL,
             input=prompt,
@@ -776,14 +855,14 @@ class Titans(discord.Client):
         question = re.sub(rf"<@!?{self.user.id}>", "", message.content or "").strip()
         if not question:
             await message.reply(
-                "Oi! Me marca junto com a sua dúvida sobre o RPG (ex.: `@bot como funciona o dano do Combatente?`) que eu te ajudo!",
+                "Fala! Manda a dúvida ou a resenha junto com a marcação que eu respondo 👀",
                 allowed_mentions=USER_MENTIONS,
             )
             return
         if self.genai_client is None:
             log.warning("SUPORTE-IA: GEMINI_API_KEY ou google-genai indisponível.")
             await message.reply(
-                "O suporte de IA ainda não está ativo (falta configurar `GEMINI_API_KEY` no Railway).",
+                "Tô sem a chave do Gemini ainda! Usa `/ativar_ia` ou o botão lá no controle-bot pra me ligar.",
                 allowed_mentions=USER_MENTIONS,
             )
             return
@@ -792,19 +871,28 @@ class Titans(discord.Client):
         wait = int(AI_COOLDOWN_SECONDS - (now - last))
         if wait > 0:
             await message.reply(
-                f"Espera só {wait}s antes de mandar outra dúvida pra não estourar a cota da Torre T!",
+                f"Calma aí, respira {wait}s antes de mandar outra 😅",
                 allowed_mentions=USER_MENTIONS,
             )
             return
         self.ai_cooldowns[message.author.id] = now
+        if (now - self.player_lore_updated_at) >= AI_LORE_REFRESH_SECONDS:
+            await self.load_player_lore()
+        recent_names, recent_lines = await self.collect_recent_chat(message.channel)
         try:
             async with message.channel.typing():
                 answer = await asyncio.wait_for(
-                    asyncio.to_thread(self.ask_gemini, question, message.author.display_name),
+                    asyncio.to_thread(
+                        self.ask_gemini,
+                        question,
+                        message.author.display_name,
+                        recent_names,
+                        recent_lines,
+                    ),
                     timeout=30,
                 )
             if not answer:
-                answer = "Não consegui gerar uma resposta agora. Tenta reformular ou chama o Mestre!"
+                answer = "Deu branco aqui, manda de novo ou chama o Mestre 😅"
             if len(answer) > 1900:
                 answer = answer[:1897].rstrip() + "..."
             await message.reply(answer, allowed_mentions=USER_MENTIONS)
@@ -815,13 +903,13 @@ class Titans(discord.Client):
             if "429" in err or "quota" in err or "resource_exhausted" in err or "rate" in err:
                 log.warning("SUPORTE-IA: limite de cota atingido: %s", exc)
                 await message.reply(
-                    "A central da Torre T atingiu o limite de consultas por agora — tenta de novo em instantes ou chama o Mestre!",
+                    "Bati o limite de consultas por agora — tenta daqui a pouco ou chama o Mestre!",
                     allowed_mentions=USER_MENTIONS,
                 )
             else:
                 log.exception("SUPORTE-IA: erro ao consultar Gemini.")
                 await message.reply(
-                    "Deu uma interferência na Torre T ao consultar a IA. Tenta de novo daqui a pouco ou chama o Mestre!",
+                    "Deu ruim aqui na conexão da Torre T, tenta de novo já já!",
                     allowed_mentions=USER_MENTIONS,
                 )
 
@@ -1047,12 +1135,19 @@ if __name__ == "__main__":
     token = os.getenv("DISCORD_TOKEN")
     if not token:
         raise SystemExit("Configure DISCORD_TOKEN como variável privada antes de iniciar.")
-    try:
-        bot.run(token, log_handler=None)
-    except discord.PrivilegedIntentsRequired:
-        log.warning("Discord negou Server Members Intent; iniciando em modo de publicações e dados.")
-        commands = bot.tree.get_commands()
-        bot = Titans(enable_members=False)
-        for command in commands:
-            bot.tree.add_command(command)
-        bot.run(token, log_handler=None)
+    commands = bot.tree.get_commands()
+    for members_flag, content_flag in ((True, True), (False, True), (False, False)):
+        try:
+            bot.run(token, log_handler=None)
+            break
+        except discord.PrivilegedIntentsRequired:
+            if (members_flag, content_flag) == (False, False):
+                raise
+            next_members, next_content = (False, True) if members_flag else (False, False)
+            log.warning(
+                "Discord negou intents privilegiadas (members=%s, message_content=%s); tentando (members=%s, message_content=%s).",
+                members_flag, content_flag, next_members, next_content,
+            )
+            bot = Titans(enable_members=next_members, enable_message_content=next_content)
+            for command in commands:
+                bot.tree.add_command(command)
