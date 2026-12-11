@@ -6,10 +6,16 @@ import os
 import re
 import secrets
 import time
+import unicodedata
 from pathlib import Path
 
 import discord
 from discord import app_commands
+
+try:
+    from google import genai
+except ImportError:
+    genai = None
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("titans")
@@ -22,6 +28,81 @@ ALLOWED_CHANNELS = {
     int(value.strip()) for value in os.getenv("DISCORD_CHANNEL_IDS", "").split(",")
     if value.strip()
 }
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+GEMINI_SUPPORT_CHANNELS = {
+    int(value.strip()) for value in os.getenv("GEMINI_SUPPORT_CHANNEL_IDS", "").split(",")
+    if value.strip()
+}
+AI_COOLDOWN_SECONDS = 15
+AI_MAX_OUTPUT_TOKENS = 500
+AI_SYSTEM_INSTRUCTION = (
+    "Você é o assistente de suporte da Torre T para o RPG 'TEEN TITANS RP/G' no Discord. "
+    "Responda sempre em português do Brasil, de forma amigável, clara e direta (ideal para Discord, sem textão). "
+    "Baseie-se ESTRITAMENTE nos trechos oficiais de regras fornecidos no contexto. "
+    "Nunca invente regras, bônus, fórmulas ou exceções que não estejam nos trechos. "
+    "Se algo não estiver nas regras fornecidas ou depender de aprovação/decisão narrativa, diga claramente para consultar o Mestre. "
+    "Não narre cenas de RP nem interprete personagens — apenas tire dúvidas sobre ficha, raças, classes, skills, combate e sistemas."
+)
+AI_TOPIC_HINTS = {
+    "atributos": ("atributo", "forca", "destreza", "constituicao", "sabedoria", "inteligencia", "carisma", "vigor", "vida", "hp", "energia"),
+    "combate": ("combate", "luta", "iniciativa", "acerto", "ataque", "defesa", "esquiva", "bloqueio", "critico", "dano", "desarmado", "vantagem", "desvantagem", "reacao", "turno"),
+    "classes": ("classe", "combatente", "velocista", "protetor", "emissor", "tecnologo", "vigilante", "ocultista", "transmorfo", "psiquico", "suporte", "especializacao"),
+    "pericia": ("pericia", "treino", "treinamento", "proficiencia", "furtividade", "investigacao", "controle", "ocultismo", "medicina", "persuasao", "cd"),
+    "afeicao": ("afeicao", "vinculo", "amigo", "melhor", "namorado", "casado", "inimigo", "odiado", "arqui", "rivalidade"),
+    "racas": ("raca", "origem", "humano", "meta", "kryptoniano", "kryptonita", "tamaraneano", "atlante", "marciano", "demoniaco", "amazona", "androide", "magi", "alienigena"),
+    "modelo": ("ficha", "modelo", "criar", "personagem", "comecar", "pontos"),
+    "evolucao": ("evolucao", "evoluir", "nivel", "subir", "tabela", "progressao"),
+    "itens": ("item", "itens", "criar", "molde", "confeccao", "equipamento", "invencao"),
+    "condicoes": ("condicao", "condicoes", "ferimento", "parry", "desnorteado", "atordoado", "amarrado", "fragilizado", "eletrocutado", "dps", "hemorragia", "inspirado", "queimado", "detectado", "verdadeiro", "derrota", "morte"),
+    "skills": ("skill", "skills", "habilidade", "passiva", "ativa", "slot", "slots", "principal", "rework", "build"),
+    "historia": ("historia", "lore", "gotham", "batman", "recrutamento", "prologo", "torre"),
+    "limites": ("limite", "limites", "rompendo", "exaustao", "superar"),
+}
+
+
+def _normalize_text(text):
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def select_rule_context(question, records, max_sections=4, max_chars=5500):
+    norm_q = _normalize_text(question)
+    words = {w for w in re.findall(r"[a-z0-9]{3,}", norm_q)}
+    boosted_prefixes = {
+        prefix for prefix, hints in AI_TOPIC_HINTS.items()
+        if any(hint in norm_q for hint in hints)
+    }
+    scored = []
+    for rec in records:
+        rec_id = rec["id"]
+        prefix = rec_id.split("-", 1)[0]
+        title_norm = _normalize_text(rec["title"])
+        body_norm = _normalize_text(rec["body"])
+        score = 0
+        if prefix in boosted_prefixes:
+            score += 6
+        for w in words:
+            if w in title_norm:
+                score += 5
+            elif w in body_norm:
+                score += 1
+        if score > 0:
+            scored.append((score, rec))
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    chosen = [rec for _, rec in scored[:max_sections]]
+    if not chosen:
+        defaults = ("modelo-01", "skills-01", "atributos-01")
+        chosen = [r for r in records if r["id"] in defaults][:max_sections]
+    parts = []
+    total = 0
+    for rec in chosen:
+        chunk = f"### {rec['title']} ({rec['id']})\n{rec['body']}"
+        if total + len(chunk) > max_chars and parts:
+            break
+        parts.append(chunk)
+        total += len(chunk)
+    return "\n\n".join(parts)
 
 
 SYSTEM_CATEGORY = "『 SISTEMAS 』"
@@ -444,6 +525,9 @@ class Titans(discord.Client):
         self.nudged_in_cycle = set()
         self.last_nudged_at = {}
         self.nudge_task = None
+        self.rule_records = []
+        self.ai_cooldowns = {}
+        self.genai_client = genai.Client(api_key=GEMINI_API_KEY) if (genai and GEMINI_API_KEY) else None
 
     async def setup_hook(self):
         self.add_view(ControlPanelView())
@@ -540,6 +624,7 @@ class Titans(discord.Client):
             except Exception:
                 log.exception("REVOLUCAO-YCARUS: falha; continuando.")
             records = load_publications()
+            self.rule_records = records
             for record in sorted(records, key=lambda r: (0 if r["id"].startswith("limites-") else 1 if r["id"].startswith(("historia-", "modelo-", "evolucao-", "itens-", "condicoes-", "skills-")) else 2)):
                 try:
                     await self.publish(guild, record)
@@ -615,6 +700,82 @@ class Titans(discord.Client):
             self.current_nudge_target = None
             self.next_nudge_at = time.monotonic() + NUDGE_REPLY_DELAY_SECONDS
             log.info("COBRANÇA: %s respondeu no geral; próximo aviso liberado.", message.author.id)
+        if (self.user is not None and self.user.mentioned_in(message)
+                and not message.mention_everyone):
+            await self.handle_ai_mention(message)
+
+    def ask_gemini(self, question, author_name):
+        context = select_rule_context(question, self.rule_records)
+        prompt = (
+            f"Trechos oficiais do sistema TEEN TITANS RP/G:\n\n{context}\n\n"
+            f"Pergunta do jogador ({author_name}): {question}"
+        )
+        interaction = self.genai_client.interactions.create(
+            model=GEMINI_MODEL,
+            input=prompt,
+            system_instruction=AI_SYSTEM_INSTRUCTION,
+            generation_config={"max_output_tokens": AI_MAX_OUTPUT_TOKENS},
+            store=False,
+        )
+        return (interaction.output_text or "").strip()
+
+    async def handle_ai_mention(self, message):
+        if GEMINI_SUPPORT_CHANNELS and message.channel.id not in GEMINI_SUPPORT_CHANNELS:
+            return
+        perms = message.channel.permissions_for(message.guild.me) if message.guild.me else None
+        if not perms or not (perms.view_channel and perms.send_messages):
+            return
+        question = re.sub(rf"<@!?{self.user.id}>", "", message.content or "").strip()
+        if not question:
+            await message.reply(
+                "Oi! Me marca junto com a sua dúvida sobre o RPG (ex.: `@bot como funciona o dano do Combatente?`) que eu te ajudo!",
+                allowed_mentions=USER_MENTIONS,
+            )
+            return
+        if self.genai_client is None:
+            log.warning("SUPORTE-IA: GEMINI_API_KEY ou google-genai indisponível.")
+            await message.reply(
+                "O suporte de IA ainda não está ativo (falta configurar `GEMINI_API_KEY` no Railway).",
+                allowed_mentions=USER_MENTIONS,
+            )
+            return
+        now = time.monotonic()
+        last = self.ai_cooldowns.get(message.author.id, -1e9)
+        wait = int(AI_COOLDOWN_SECONDS - (now - last))
+        if wait > 0:
+            await message.reply(
+                f"Espera só {wait}s antes de mandar outra dúvida pra não estourar a cota da Torre T!",
+                allowed_mentions=USER_MENTIONS,
+            )
+            return
+        self.ai_cooldowns[message.author.id] = now
+        try:
+            async with message.channel.typing():
+                answer = await asyncio.wait_for(
+                    asyncio.to_thread(self.ask_gemini, question, message.author.display_name),
+                    timeout=30,
+                )
+            if not answer:
+                answer = "Não consegui gerar uma resposta agora. Tenta reformular ou chama o Mestre!"
+            if len(answer) > 1900:
+                answer = answer[:1897].rstrip() + "..."
+            await message.reply(answer, allowed_mentions=USER_MENTIONS)
+            log.info("SUPORTE-IA: resposta enviada para %s (%s) no canal %s.",
+                     message.author.name, message.author.id, message.channel.id)
+        except Exception as exc:
+            err = str(exc).lower()
+            if "429" in err or "quota" in err or "resource_exhausted" in err or "rate" in err:
+                log.warning("SUPORTE-IA: limite de cota atingido: %s", exc)
+                await message.reply(
+                    "A central da Torre T atingiu o limite de consultas por agora — tenta de novo em instantes ou chama o Mestre!",
+                    allowed_mentions=USER_MENTIONS,
+                )
+            else:
+                log.exception("SUPORTE-IA: erro ao consultar Gemini.")
+                await message.reply(
+                    "Deu uma interferência na Torre T ao consultar a IA. Tenta de novo daqui a pouco ou chama o Mestre!",
+                    allowed_mentions=USER_MENTIONS,
+                )
 
     async def nudge_loop(self, guild):
         await asyncio.sleep(60)
