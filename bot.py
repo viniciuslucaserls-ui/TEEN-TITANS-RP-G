@@ -118,8 +118,16 @@ SYSTEM_PUBLICATION_IDS = {1577137205086916783, 1577137205841887283,
                           1577137208375386213, 1577137209172299881,
                           1577137210048905276, 1577137213970579476}
 GENERAL_CHANNEL_ID = 1576941283195490346
+AUTHORIZED_USER_IDS = {410411318017916949}
 CONTROL_CHANNEL_NAME = "🔒┊controle-bot"
 CONTROL_PANEL_MARKER = MARKER + "painel-controle"
+
+
+def is_authorized(interaction):
+    client = interaction.client
+    return interaction.guild_id == client.target and (
+        interaction.permissions.manage_guild or interaction.user.id in AUTHORIZED_USER_IDS
+    )
 RACES_CHANNEL_ID = 1577140735004909578
 CLASSES_CHANNEL_ID = 1577137205841887283
 MODEL_CHANNEL_ID = 1577140737064304784
@@ -489,7 +497,7 @@ class SendGeneralModal(discord.ui.Modal, title="Enviar mensagem no Geral"):
 
     async def on_submit(self, interaction: discord.Interaction):
         client = interaction.client
-        if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+        if not is_authorized(interaction):
             return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
         guild = interaction.guild
         channel = client.system_channels.get("geral") or (guild.get_channel(GENERAL_CHANNEL_ID) if guild else None)
@@ -516,7 +524,7 @@ class SetGeminiKeyModal(discord.ui.Modal, title="Ativar Suporte de IA (Gemini)")
 
     async def on_submit(self, interaction: discord.Interaction):
         client = interaction.client
-        if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+        if not is_authorized(interaction):
             return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
         if genai is None:
             return await interaction.response.send_message(
@@ -552,8 +560,7 @@ class ControlPanelView(discord.ui.View):
         custom_id="titans:send_geral",
     )
     async def send_geral(self, interaction: discord.Interaction, button: discord.ui.Button):
-        client = interaction.client
-        if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+        if not is_authorized(interaction):
             return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
         await interaction.response.send_modal(SendGeneralModal())
 
@@ -563,8 +570,7 @@ class ControlPanelView(discord.ui.View):
         custom_id="titans:set_gemini_key",
     )
     async def set_gemini_key(self, interaction: discord.Interaction, button: discord.ui.Button):
-        client = interaction.client
-        if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+        if not is_authorized(interaction):
             return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
         await interaction.response.send_modal(SetGeminiKeyModal())
 
@@ -624,6 +630,12 @@ class Titans(discord.Client):
                 log.warning("PAINEL: canal de controle ambíguo.")
                 return
             self.system_channels["controle"] = channel
+            for uid in AUTHORIZED_USER_IDS:
+                try:
+                    member = guild.get_member(uid) or await guild.fetch_member(uid)
+                    await channel.set_permissions(member, view_channel=True, send_messages=True, read_message_history=True)
+                except discord.HTTPException:
+                    pass
             embed = discord.Embed(
                 title="TEEN TITANS  /  CONTROLE DO BOT",
                 description=(
@@ -1145,11 +1157,10 @@ async def canais(interaction: discord.Interaction):
 
 @bot.tree.command(name="falar", description="Envia uma mensagem instantânea como o bot no geral ou em outro canal")
 @app_commands.guild_only()
-@app_commands.default_permissions(manage_guild=True)
 @app_commands.describe(mensagem="Texto que o bot vai enviar", canal="Canal de destino (padrão: geral)")
 async def falar(interaction: discord.Interaction, mensagem: str, canal: discord.TextChannel | None = None):
     client = interaction.client
-    if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+    if not is_authorized(interaction):
         return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
     target_channel = canal or client.system_channels.get("geral") or interaction.guild.get_channel(GENERAL_CHANNEL_ID)
     if not isinstance(target_channel, discord.TextChannel):
@@ -1166,10 +1177,8 @@ async def falar(interaction: discord.Interaction, mensagem: str, canal: discord.
 
 @bot.tree.command(name="painel", description="Abre o botão de envio em tempo real para o geral")
 @app_commands.guild_only()
-@app_commands.default_permissions(manage_guild=True)
 async def painel(interaction: discord.Interaction):
-    client = interaction.client
-    if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+    if not is_authorized(interaction):
         return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
     await interaction.response.send_message(
         f"Clique no botão abaixo para mandar mensagem em tempo real em <#{GENERAL_CHANNEL_ID}> ou ativar a IA:",
@@ -1180,26 +1189,24 @@ async def painel(interaction: discord.Interaction):
 
 @bot.tree.command(name="ativar_ia", description="Ativa o suporte de IA colando a GEMINI_API_KEY de forma privada (em memória)")
 @app_commands.guild_only()
-@app_commands.default_permissions(manage_guild=True)
 async def ativar_ia(interaction: discord.Interaction):
-    client = interaction.client
-    if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+    if not is_authorized(interaction):
         return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
     await interaction.response.send_modal(SetGeminiKeyModal())
 
 
 @bot.tree.command(name="status_ia", description="Mostra status da IA, intents e quantas fichas/mensagens ela leu")
 @app_commands.guild_only()
-@app_commands.default_permissions(manage_guild=True)
 async def status_ia(interaction: discord.Interaction):
     client = interaction.client
-    if interaction.guild_id != client.target or not interaction.permissions.manage_guild:
+    if not is_authorized(interaction):
         return await interaction.response.send_message("Apenas mestres autorizados.", ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
     await client.load_player_lore()
     s = client.lore_stats
     mc = "✅ ATIVADA" if client.intents.message_content else "❌ DESATIVADA (o Discord oculta textos de fichas/skills/geral!)"
     ia = f"✅ Ativa (`{GEMINI_MODEL}`)" if client.genai_client else "❌ Sem chave (use `/ativar_ia`)"
-    await interaction.response.send_message(
+    await interaction.followup.send(
         f"**Status da IA da Torre T**\n"
         f"- **Gemini:** {ia}\n"
         f"- **Message Content Intent:** {mc}\n"
