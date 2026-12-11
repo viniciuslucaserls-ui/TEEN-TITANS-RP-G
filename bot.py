@@ -161,6 +161,146 @@ async def ensure_system_structure(guild):
 
 
 
+RP_SCENES = {
+    "ruas-escuras": [
+        "Ruas Escuras",
+        "Avenidas sombrias, fachadas antigas e postes de luz entre os arranha-céus. Sirenes cortam o silêncio de Gotham; patrulhas, perseguições e encontros inesperados acontecem por aqui.",
+        "https://images.squarespace-cdn.com/content/v1/54fc8146e4b02a22841f4df7/1628338001178-YAY1FA8V3CUE8G55CQEE/Art_of_Batman_The_Animated_Series_H_7.jpg",
+        "https://characterdesignreferences.com/art-of-animation-4/art-of-batman-the-animated-series"
+    ],
+    "becos": [
+        "Becos",
+        "Passagens estreitas entre prédios, escadas de incêndio, lixeiras e sombras profundas. Locais de encontros discretos, investigações e emboscadas nas noites de Gotham.",
+        "https://i.pinimg.com/originals/09/d5/69/09d569f716d8fd5c29e20fe852315a63.jpg",
+        "https://www.pinterest.com/ebrant1975/gotham/"
+    ],
+    "praça-central": [
+        "Praça Central",
+        "Um espaço público cercado por edifícios históricos, monumentos e estabelecimentos. Durante o dia recebe moradores e trabalhadores; à noite, a tensão da cidade também alcança este ponto de encontro.",
+        "https://www.theringer.com/_next/image?dpl=103434992f15901335645e3fc5fd3d90437ae33f&q=75&url=https%3A%2F%2Fwp.theringer.com%2Fwp-content%2Fuploads%2F2024%2F11%2FemBatman-Returnsem-1992.jpg&w=3840",
+        "https://www.theringer.com/2022/03/01/dc/batman-gotham-city-design-history"
+    ],
+    "área-residencial": [
+        "Área Residencial",
+        "Casas, apartamentos e pequenos comércios formam o cotidiano dos cidadãos. Entre vizinhos e famílias, os Titãs podem encontrar histórias comuns, pedidos de ajuda e ameaças à população.",
+        "https://cdn.mobygames.com/screenshots/6602862-batman-the-telltale-series-episode-four-guardian-of-gotham-plays.jpg",
+        "https://www.mobygames.com/game/82573/batman-the-telltale-series-episode-four-guardian-of-gotham/screenshots/playstation-4/894715/"
+    ],
+    "the-narrows": [
+        "The Narrows",
+        "Um distrito densamente povoado, marcado por construções deterioradas, pobreza e abandono. A vida segue entre vielas, mercados improvisados e moradores que tentam sobreviver ao caos.",
+        "https://static.fabrik.io/nrb/529767cd7f643c2f.jpg?fit=max&h=5120&lossless=1&s=79b2c2f7f795231ed6e82a81ba9e8fa0&w=3840",
+        "https://pakismith.onfabrik.com/portfolio/batman-begins"
+    ],
+    "clube-iceberg": [
+        "Clube Iceberg",
+        "O sofisticado clube noturno ligado ao Pinguim reúne música, mesas elegantes e figuras influentes de Gotham. Por trás do luxo, circulam rumores e negócios do submundo.",
+        "https://www.looper.com/img/gallery/penguins-entire-backstory-explained/the-iceberg-lounge-is-a-ruse-1645379807.jpg",
+        "https://www.looper.com/774292/penguins-entire-backstory-explained/"
+    ],
+    "amusement-mile": [
+        "Amusement Mile",
+        "Um antigo distrito de diversões com brinquedos deteriorados, fachadas carnavalescas e atrações abandonadas. O riso deu lugar ao silêncio e à atmosfera inquietante de Gotham.",
+        "https://vignette.wikia.nocookie.net/dccu/images/7/76/Amusement_Mile.png/revision/latest?cb=20200520201615",
+        "https://dcextendeduniverse.fandom.com/wiki/Amusement_Mile"
+    ],
+    "esgotos-e-túneis-subterrâneos": [
+        "Esgotos e Túneis Subterrâneos",
+        "Galerias úmidas, tubulações antigas e corredores de manutenção se estendem sob a cidade. A iluminação é escassa, e ecos distantes tornam a exploração imprevisível.",
+        "https://images.cgames.de/images/gamestar/290/batman-arkham-city-tessellation-aus_2265746.jpg",
+        "https://www.gamestar.de/artikel/batman-arkham-city-im-technik-check-systemanforderungen-mit-directx-11-patch%2C2562409.html"
+    ],
+    "entrada": [
+        "Entrada",
+        "O primeiro acesso à Torre T, com recepção e sistemas de identificação. É o ponto de chegada e saída dos Titãs e de visitantes autorizados.",
+        "https://static.wikia.nocookie.net/teentitans/images/4/4a/TowerEntryway.jpg/revision/latest?cb=20191212204149",
+        "https://teentitans.fandom.com/wiki/Titans_Tower"
+    ],
+    "corredores": [
+        "Corredores",
+        "Passagens iluminadas que conectam as áreas comuns da base. Portas automáticas, elevadores e painéis de acesso compõem o ambiente de circulação dos Titãs.",
+        "https://cdni.fancaps.net/file/fancaps-tvimages/23798671.jpg",
+        "https://fancaps.net/tv/picture.php?%2F23798671"
+    ],
+    "cozinha": [
+        "Cozinha",
+        "Bancadas, geladeira, armários e equipamentos para refeições coletivas. Aqui os Titãs cozinham, conversam e dividem pequenos momentos entre missões.",
+        "https://i.pinimg.com/736x/e6/8b/37/e68b3789a7ded0a3658ad71cad0236b7.jpg",
+        "https://mx.pinterest.com/pin/529806343650609478/"
+    ],
+    "sala-de-descanso": [
+        "Sala de Descanso",
+        "Sofás, televisão, jogos e uma ampla vista para o exterior. O lugar ideal para relaxar, conversar e aproveitar a convivência da equipe fora das missões.",
+        "https://static.wikia.nocookie.net/teentitans/images/7/7e/OpsRmFront.jpg/revision/latest/scale-to-width-down/185?cb=20191221161326",
+        "https://teentitans.fandom.com/wiki/Titans_Tower"
+    ],
+    "sala-de-reunião": [
+        "Sala de Reunião",
+        "Centro de planejamento dos Titãs, equipado com monitores, comunicação e informações de campo. Aqui são discutidas missões, estratégias e decisões da equipe.",
+        "https://im.haberturk.com/movies/episodes/100/1-bolum-34402.jpg",
+        "https://www.haberturk.com/sinema-rehberi/teen-titans-604-dizi/sezon-4"
+    ],
+    "garagem": [
+        "Garagem",
+        "Espaço destinado aos veículos da equipe, ferramentas e manutenção. Os Titãs podem preparar transportes, realizar reparos e organizar a saída para missões.",
+        "https://miro.medium.com/v2/resize%3Afit%3A1400/1%2AFX7y3TaDiektNbTXuBhb6A.jpeg",
+        "https://oddsoul.medium.com/car-trouble-teen-titans-s1e11-review-examining-why-i-was-so-obsessed-with-this-show-9b6642f8062d"
+    ],
+    "laboratório": [
+        "Laboratório",
+        "Bancadas científicas, computadores, instrumentos de análise e equipamentos tecnológicos. Área para pesquisas, testes, desenvolvimento de projetos e estudo de materiais.",
+        "https://m.media-amazon.com/images/M/MV5BOWExYWQ1MDUtNDM4YS00NWUzLTg2OWMtNDIzZjBkOGE5NWI2XkEyXkFqcGc%40._V1_.jpg",
+        "https://www.imdb.com/title/tt0343314/mediaviewer/rm1688554497/"
+    ],
+    "sala-de-treinamento": [
+        "Sala de Treinamento",
+        "Área preparada para exercícios físicos, simulações e prática de habilidades. Os Titãs podem treinar individualmente ou em conjunto, respeitando as regras de evolução e a orientação do Mestre.",
+        "https://static.wikia.nocookie.net/teentitans/images/2/23/E150.png/revision/latest?cb=20190723175243",
+        "https://teentitans.fandom.com/wiki/Titans_Tower"
+    ],
+    "corredores-dos-quartos": [
+        "Corredores dos Quartos",
+        "A área residencial da Torre T, com portas que conduzem aos dormitórios individuais. Um ambiente mais tranquilo, destinado à circulação, conversas e convivência, respeitando a privacidade de cada Titã.",
+        "https://i.pinimg.com/originals/90/62/2c/90622c5cc035155f5f4eb35f703d32a7.jpg",
+        "https://uk.pinterest.com/pin/6333255717431330/"
+    ]
+}
+
+async def pin_roleplay_scene(channel, category_name, name, bot_user_id):
+    """Maintain one bot-owned pinned location card; never remove other pins."""
+    scene = RP_SCENES.get(name)
+    if not scene or channel.guild.id != SYSTEM_GUILD_ID:
+        return
+    title, description, image_url, source = scene
+    marker = "TEEN-TITANS-RP-CENARIO:" + name
+    color = 0x252C3B if category_name == "『 GOTHAM CITY 』" else 0x00A9DB
+    embed = discord.Embed(title=title,
+        description=category_name + "\n━━━━━━━━━━━━━━━━━━━━\n" + description +
+        "\n\n[Referência visual](" + source + ")",
+        colour=color)
+    embed.set_image(url=image_url)
+    embed.set_footer(text=marker)
+    # Search for our own marker even if a previous pin failed.
+    existing = None
+    async for message in channel.history(limit=None):
+        if message.author.id == bot_user_id and any(e.footer.text == marker for e in message.embeds):
+            existing = message
+            break
+    if existing is None:
+        existing = await channel.send(embed=embed, allowed_mentions=MENTIONS)
+    else:
+        old = next(e for e in existing.embeds if e.footer.text == marker)
+        if (old.title, old.description, old.image.url) != (embed.title, embed.description, embed.image.url):
+            existing = await existing.edit(embed=embed, allowed_mentions=MENTIONS)
+    if not existing.pinned:
+        await existing.pin(reason="Ambientação de roleplay solicitada pelo mestre")
+    confirmed = await channel.fetch_message(existing.id)
+    if confirmed.pinned and any(e.footer.text == marker and e.title == title and e.image.url == image_url for e in confirmed.embeds):
+        log.info("CENARIO-RP: fixado e confirmado: %s (%s, mensagem %s)", name, channel.id, confirmed.id)
+    else:
+        log.warning("CENARIO-RP: fixação não confirmada: %s", name)
+
+
 async def ensure_roleplay_structure(guild):
     """Create only the requested RP categories and their text channels."""
     if guild.id != SYSTEM_GUILD_ID:
@@ -203,6 +343,10 @@ async def ensure_roleplay_structure(guild):
                             and confirmed.category_id == category.id
                             and confirmed.name == full_name):
                         log.info("ROLEPLAY: canal confirmado: %s / %s (%s)", category_name, full_name, channel.id)
+                        try:
+                            await pin_roleplay_scene(confirmed, category_name, name, guild.me.id)
+                        except Exception:
+                            log.exception("CENARIO-RP: falha ao fixar %s", full_name)
                     else:
                         log.warning("ROLEPLAY: canal não confirmado: %s / %s", category_name, full_name)
                 except (discord.HTTPException, discord.InvalidData):
