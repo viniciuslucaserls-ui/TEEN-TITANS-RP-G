@@ -768,6 +768,10 @@ class Titans(discord.Client):
                 log.info("Canal visível: %s (%s)", channel.name, channel.id)
         try:
             self.system_channels = await ensure_system_structure(guild)
+            try:
+                await self.read_dossier_sources(guild)
+            except Exception:
+                log.exception("DOSSIER-SOURCE: read failed")
             await ensure_roleplay_structure(guild)
             # One-off message explicitly requested by the master.
             try:
@@ -1003,6 +1007,70 @@ class Titans(discord.Client):
             )
             return True
         return False
+
+    async def read_dossier_sources(self, guild):
+        """Temporary, read-only collection of requested fictional character sources."""
+        from datetime import datetime, timezone
+        if guild.id != SYSTEM_GUILD_ID or datetime.now(timezone.utc) >= datetime(2026, 12, 12, 5, 0, tzinfo=timezone.utc):
+            return
+        if not self.intents.message_content:
+            log.warning("DOSSIER-SOURCE: message content unavailable")
+            return
+        def relevant(name):
+            return any(s in name.lower() for s in ("histór", "histor", "backstory", "lore", "enviar-ficha"))
+        channels = {}
+        for key in ("historia", "enviar_ficha"):
+            ch = self.system_channels.get(key)
+            if ch is not None:
+                channels[ch.id] = ch
+        for ch in guild.channels:
+            if relevant(ch.name) and (getattr(ch, "category_id", None) == 1577140736397152387 or "histór" in ch.name.lower() or "histor" in ch.name.lower()):
+                if isinstance(ch, (discord.TextChannel, discord.ForumChannel)):
+                    channels[ch.id] = ch
+        selected = dict(channels)
+        try:
+            for th in await guild.active_threads():
+                if th.parent_id in channels or relevant(th.name):
+                    selected[th.id] = th
+        except discord.HTTPException as exc:
+            log.warning("DOSSIER-SOURCE: active threads HTTP %s", exc.status)
+        for ch in list(channels.values()):
+            try:
+                async for th in ch.archived_threads(limit=None):
+                    selected[th.id] = th
+            except (discord.HTTPException, AttributeError) as exc:
+                log.warning("DOSSIER-SOURCE: archive unavailable %s (%s)", ch.id, type(exc).__name__)
+        import unicodedata
+        def redact(s):
+            s = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email omitido]", s)
+            s = re.sub(r"<@!?\\d+>", "[menção]", s)
+            return s
+        count = 0
+        for ch in selected.values():
+            log.info("DOSSIER-CHANNEL: %s %s parent=%s type=%s", ch.id, redact(ch.name), getattr(ch,"parent_id",None), type(ch).__name__)
+            if not isinstance(ch, (discord.TextChannel, discord.Thread)):
+                continue
+            try:
+                async for msg in ch.history(limit=None, oldest_first=True):
+                    if msg.author.bot:
+                        continue
+                    content = redact((msg.content or "").strip())
+                    if not content and not msg.attachments:
+                        continue
+                    count += 1
+                    if count > 250:
+                        log.warning("DOSSIER-SOURCE: limit reached; collection incomplete")
+                        return
+                    # Opaque per-run author key links fictional sheets and stories without names.
+                    author = str(msg.author.id)[-8:]
+                    chunks = [content[i:i+1000] for i in range(0, len(content), 1000)] or [""]
+                    for i, chunk in enumerate(chunks):
+                        log.info("DOSSIER-TEXT: ch=%s msg=%s key=%s part=%s/%s attachments=%s %s",
+                            ch.id, msg.id, author, i+1, len(chunks), len(msg.attachments),
+                            json.dumps(chunk, ensure_ascii=False))
+            except discord.HTTPException as exc:
+                log.warning("DOSSIER-SOURCE: history unavailable %s HTTP %s", ch.id, exc.status)
+        log.info("DOSSIER-SOURCE: completed messages=%s channels=%s", count, len(selected))
 
     async def load_player_lore(self):
         sections = []
