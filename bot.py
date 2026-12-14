@@ -757,6 +757,32 @@ class Titans(discord.Client):
             return
         self.target = guild.id
         log.info("Bot online no servidor configurado: %s", guild.id)
+        # Temporary read-only character roster query requested by master.
+        try:
+            from datetime import datetime, timezone
+            if guild.id == SYSTEM_GUILD_ID and self.intents.message_content and datetime.now(timezone.utc) < datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc):
+                channel = guild.get_channel(1577140739664642138) or await guild.fetch_channel(1577140739664642138)
+                if isinstance(channel, discord.TextChannel) and channel.guild.id == SYSTEM_GUILD_ID:
+                    count = 0
+                    async for msg in channel.history(limit=None):
+                        if msg.author.bot:
+                            continue
+                        body = msg.content or ""
+                        # Only collect fictional character identity and abilities, not chat or attachments.
+                        fields = {}
+                        for line in body.splitlines():
+                            line = line.strip().strip("*").strip()
+                            match = re.search(r"(?i)\b(Nome|Codinome|Raça|Poder(?:es)?|Descrição|Classe)\s*[:●]\s*(.*)", line)
+                            if match and match.group(1).lower() not in fields:
+                                fields[match.group(1).lower()] = match.group(2).strip()[:1600]
+                        if "nome" in fields and ("raça" in fields or "codinome" in fields):
+                            count += 1
+                            log.info("ROSTER-READ: %s %s", msg.id, json.dumps(fields, ensure_ascii=False))
+                    log.info("ROSTER-READ-DONE: %s fichas textuais", count)
+            else:
+                log.warning("ROSTER-READ: acesso indisponível ou prazo encerrado")
+        except Exception:
+            log.exception("ROSTER-READ: erro de leitura")
         try:
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
